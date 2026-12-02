@@ -243,7 +243,7 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v65</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v66</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
   <button class="chip" id="bReload">새로고침</button>
@@ -440,6 +440,10 @@ function flagsOf(r){
     else if(r.weight > bd.med*5) f.push(`평소(${comma(bd.med)}kg)보다 너무 많음 — 자릿수 확인`);
   }
   if(isDoubleSave(r)) f.push('저장을 두 번 눌러 같은 전표가 두 번 들어감');
+  // 현장 폰이 "전표의 차량번호가 다르다"고 알렸는데도 「확인」으로 저장한 것 (11/28: 7507호 전표가 4968호로)
+  // 대장에서 차량을 바로잡으면 같아져서 이 표시는 없어집니다.
+  if(r.slipVeh && r.slipVeh!==r.veh)
+    f.push(`전표 차량번호 ${(CARS[r.slipVeh]||{}).f || r.slipVeh} — ${r.veh}호로 저장됨`);
   const c = r.batch && chk[r.batch];
   if(c){
     // 읽어낸 숫자는 1차−2차＝실중량 검산을 통과한 것이라 믿을 만합니다.

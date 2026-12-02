@@ -306,7 +306,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v68 · 2026-11-26 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v69 · 2026-11-30 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -1735,6 +1735,9 @@ $('#bSave').onclick = async ()=>{
       weight:+r.w, gross:r.g||null, tare:r.t||null,
       no: r.no || '',
       t1: r.t1||'', t2: r.t2||'',
+      // 전표에 다른 차량번호가 찍혀 있다고 알렸는데도 「확인」으로 저장한 것 — 대장에서 빨갛게 보입니다
+      // (11/28: 7507호 전표 000262가 4968호로 올라감)
+      slipVeh: (r.vehOn && r.vehOn!==cfg.veh) ? r.vehOn : '',
       batch: bat[sid] || null, at:Date.now(), sent:false
     });
   });
@@ -1855,6 +1858,7 @@ async function push(){
           veh:r.veh, seong:r.seong, site:r.site,
           weight:r.weight, gross:r.gross, tare:r.tare,
           no:r.no||'', t1:r.t1||'', t2:r.t2||'',
+          slipVeh:r.slipVeh || undefined,   // 없으면 칸을 만들지 않습니다
           batch:r.batch, at:r.at
         })
       });
@@ -1981,7 +1985,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v68';
+const APP_VER = 'v69';
 let newVer = null;
 
 function appBusy(){

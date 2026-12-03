@@ -256,6 +256,23 @@ function fit(c, text, max) {
   let t = text; while (t.length > 1 && c.measureText(t + '…').width > max) t = t.slice(0, -1);
   return t + '…';
 }
+// break text into lines no wider than max (at spaces; a word too long for one line is split by letters)
+function wrap(c, text, max, indent) {
+  indent = indent || 0;
+  const out = []; let cur = '';
+  const room = () => out.length ? max - indent : max;
+  for (const w of String(text).split(' ')) {
+    const t = cur ? cur + ' ' + w : w;
+    if (c.measureText(t).width <= room() || !cur) cur = t;
+    else { out.push(cur); cur = w; }
+    while (c.measureText(cur).width > room() && cur.length > 1) {
+      let k = cur.length - 1; while (k > 1 && c.measureText(cur.slice(0, k)).width > room()) k--;
+      out.push(cur.slice(0, k)); cur = cur.slice(k);
+    }
+  }
+  if (cur) out.push(cur);
+  return out.map((t, i) => ({t, dx: i ? indent : 0}));
+}
 function drawStamp(c, W, H, d) {
   const I = stampInfo(d);
   const u = Math.min(W, H) / 360 * Number(S.size);
@@ -268,7 +285,9 @@ function drawStamp(c, W, H, d) {
     c.font = `700 ${fs}px ${FONT}`;
     const lw = Math.max(...rows.map(r => c.measureText(r[0]).width)) + pad * 2;
     const vw = Math.min(Math.max(120 * u, ...rows.map(r => { c.font = vfont(r); return c.measureText(r[1]).width; })) + pad * 2, maxW - lw);
-    bw = lw + vw; bh = hh + rows.reduce((s, r) => s + rhOf(r), 0);
+    const lhOf = r => r[2] ? bfs * 1.3 : fs * 1.35;
+    rows.forEach(r => { c.font = vfont(r); r.L = wrap(c, r[1], vw - pad * 2); r.h = rhOf(r) + (r.L.length - 1) * lhOf(r); });
+    bw = lw + vw; bh = hh + rows.reduce((s, r) => s + r.h, 0);
     paint = (x, y) => {
       c.fillStyle = '#fff'; c.fillRect(x, y, bw, bh);
       c.fillStyle = '#ffcc00'; c.fillRect(x, y, bw, hh);
@@ -277,11 +296,11 @@ function drawStamp(c, W, H, d) {
       c.strokeStyle = '#222'; c.lineWidth = Math.max(1, u * 0.8);
       let ry = y + hh;
       rows.forEach(r => {
-        const rh = rhOf(r);
+        const rh = r.h, first = ry + rhOf(r) / 2;
         c.beginPath(); c.moveTo(x, ry); c.lineTo(x + bw, ry); c.stroke();
         c.fillStyle = '#f1f1f1'; c.fillRect(x + c.lineWidth / 2, ry + c.lineWidth / 2, lw - c.lineWidth, rh - c.lineWidth);
-        c.fillStyle = '#111'; c.font = `700 ${fs}px ${FONT}`; c.fillText(r[0], x + pad, ry + rh / 2);
-        c.font = vfont(r); c.fillText(fit(c, r[1], vw - pad * 2), x + lw + pad, ry + rh / 2);
+        c.fillStyle = '#111'; c.font = `700 ${fs}px ${FONT}`; c.fillText(r[0], x + pad, first);
+        c.font = vfont(r); r.L.forEach((l, i) => c.fillText(l.t, x + lw + pad, first + i * lhOf(r)));
         ry += rh;
       });
       c.beginPath(); c.moveTo(x + lw, y + hh); c.lineTo(x + lw, y + bh); c.stroke();
@@ -292,13 +311,16 @@ function drawStamp(c, W, H, d) {
     const tf = `700 ${16 * u}px ${FONT}`, df = `700 ${8 * u}px ${FONT}`, lf = `500 ${9.5 * u}px ${FONT}`, af = `700 ${14 * u}px ${FONT}`;
     c.font = tf; const tw = c.measureText(I.time).width;
     c.font = df; const dw = Math.max(c.measureText(I.date).width, c.measureText(I.wd).width);
-    const lines = [
-      ...I.places.map(r => ({t: r[0] === '위치' ? r[1] : r[0] + ' ' + r[1], f: af, h: 19 * u})),
-      ...[I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean).map(t => ({t, f: lf, h: 13.5 * u}))
+    const src = [
+      ...I.places.map(r => ({t: r[0] === '위치' ? r[1] : r[0] + ' ' + r[1], lab: r[0] === '위치' ? '' : r[0] + ' ', f: af, h: 19 * u})),
+      ...[I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean).map(t => ({t, lab: '', f: lf, h: 13.5 * u}))
     ].filter(l => l.t);
-    const lw = Math.max(0, ...lines.map(l => { c.font = l.f; return c.measureText(l.t).width; }));
+    const lw = Math.max(0, ...src.map(l => { c.font = l.f; return c.measureText(l.t).width; }));
     const r1 = tw + 12 * u + dw, top = 19 * u;
     bw = Math.min(Math.max(r1, lw) + pad * 2, maxW);
+    // long lines (a long 도로명 on a narrow upright photo) go on to a second line, lined up after the label
+    const lines = [];
+    src.forEach(l => { c.font = l.f; const ind = l.lab ? c.measureText(l.lab).width : 0; wrap(c, l.t, bw - pad * 2, ind).forEach(p => lines.push({t: p.t, dx: p.dx, f: l.f, h: l.h})); });
     bh = top + (lines.length ? 3 * u + lines.reduce((s, l) => s + l.h, 0) : 0) + pad * 2;
     paint = (x, y) => {
       if (card) { c.fillStyle = 'rgba(0,0,0,.5)'; c.beginPath(); c.roundRect ? c.roundRect(x, y, bw, bh, 8 * u) : c.rect(x, y, bw, bh); c.fill(); }
@@ -311,7 +333,7 @@ function drawStamp(c, W, H, d) {
       c.fillText(I.date, X + tw + 10 * u, Y + 1.5 * u);
       c.fillText(I.wd, X + tw + 10 * u, Y + 10 * u);
       let ly = Y + top + 3 * u;
-      lines.forEach(l => { c.font = l.f; c.fillText(fit(c, l.t, bw - pad * 2), X, ly); ly += l.h; });
+      lines.forEach(l => { c.font = l.f; c.fillText(l.t, X + l.dx, ly); ly += l.h; });
       c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
     };
   }

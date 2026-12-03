@@ -78,6 +78,7 @@ button{cursor:pointer}
 <div class="top">
   <h1>타임스탬프 카메라</h1>
   <span class="chip" id="gps"><i></i><span>위치 확인 전</span></span>
+  <button class="icon" id="reload" aria-label="새로고침"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
   <button class="icon" id="openSet" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 
@@ -161,7 +162,7 @@ const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); 
 let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
 let geo = null, addrJ = '', addrR = '', lastLookup = null, kgeo = null;
 const addrText = () => S.afmt === 'road' ? (addrR || addrJ) : S.afmt === 'both' ? [addrJ, addrR && addrR !== addrJ ? '(' + addrR + ')' : ''].filter(Boolean).join(' ') : (addrJ || addrR);
-const shots = []; let cur = -1;
+const shots = []; let cur = -1, confirmReload = false;
 let downloads = null;
 
 /* ---------- settings UI ---------- */
@@ -176,6 +177,10 @@ document.querySelectorAll('.seg').forEach(seg => {
 });
 const openSheet = v => { $('sheet').classList.toggle('open', v); $('shade').classList.toggle('show', v); };
 $('openSet').onclick = () => openSheet(true);
+$('reload').onclick = () => {
+  if (shots.length && !confirmReload) { confirmReload = true; toast('저장 안 한 사진이 사라져요. 한 번 더 누르면 새로고침해요.'); setTimeout(() => { confirmReload = false; }, 3000); return; }
+  location.reload();
+};
 $('closeSet').onclick = () => openSheet(false);
 $('shade').onclick = () => openSheet(false);
 

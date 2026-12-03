@@ -163,7 +163,11 @@ button{cursor:pointer}
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
 const video = document.createElement('video');
-video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
+video.playsInline = true; video.muted = true; video.autoplay = true;
+video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.setAttribute('autoplay', '');
+// some phones only deliver camera frames to a video that is on the page
+video.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.getElementById('view').appendChild(video);
 const FONT = '"Noto Sans KR", system-ui, sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
 const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, orient:'auto', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
@@ -183,7 +187,7 @@ const addrRows = () => {
   if (S.afmt === 'jibun') return [['지번', addrJ || addrR]];
   return [['지번', addrJ], ['도로명', addrR !== addrJ ? addrR : '']];
 };
-const shots = []; let cur = -1, confirmReload = false;
+const shots = []; let cur = -1, confirmReload = false, camTry = 0;
 let downloads = null;
 
 /* ---------- settings UI ---------- */
@@ -380,9 +384,24 @@ async function startCam() {
     return;
   }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1920}, height: {ideal: 1440}}, audio: false});
-    video.srcObject = stream; await video.play();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1920}, height: {ideal: 1440}}, audio: false});
+    } catch (e1) {
+      if (e1 && e1.name === 'NotAllowedError') throw e1;
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing}, audio: false});
+    }
+    video.srcObject = stream;
+    try { await video.play(); } catch (e2) {}
     live = true; still = null; $('empty').classList.remove('show');
+    const tries = ++camTry;
+    setTimeout(() => {
+      if (tries !== camTry || !live || video.readyState >= 2) return;
+      video.play().catch(() => {});
+      setTimeout(() => {
+        if (tries !== camTry || !live || video.readyState >= 2) return;
+        showEmpty('카메라 화면이 나오지 않아요. 크롬(Chrome)으로 열었는지 확인하고 "카메라 다시 시도"를 눌러 주세요. 카카오톡 안에서 열면 안 될 수 있어요.');
+      }, 2500);
+    }, 2500);
   } catch (e) {
     showEmpty(e && e.name === 'NotAllowedError'
       ? '카메라 권한이 거부됐어요. 브라우저 주소창의 권한 설정에서 카메라를 허용하거나, 아래 버튼으로 사진을 찍어 주세요.'
@@ -418,6 +437,15 @@ async function reverse(force) {
       addrJ = r.address ? r.address.address_name : '';
       addrR = r.road_address ? r.road_address.address_name + (r.road_address.building_name ? ' ' + r.road_address.building_name : '') : '';
       paintStill();
+      // GPS often lands on a lot's edge where Kakao gives no 도로명: look it up from the 지번 instead
+      if (!addrR && addrJ) {
+        const j = addrJ;
+        kgeo.addressSearch(j, (res2, st2) => {
+          if (st2 !== kakao.maps.services.Status.OK || !res2.length || addrJ !== j) return;
+          const ra = res2[0].road_address;
+          if (ra) { addrR = ra.address_name + (ra.building_name ? ' ' + ra.building_name : ''); paintStill(); }
+        });
+      }
     });
     return;
   }

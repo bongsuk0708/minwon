@@ -133,6 +133,8 @@ button{cursor:pointer}
   <div class="grp">
     <h3>모양</h3>
     <div class="fld"><label>스타일</label><div class="seg" data-k="style"><button data-v="classic">기본</button><button data-v="card">카드</button><button data-v="board">작업 보드</button></div></div>
+    <div class="fld"><label>사진 방향</label><div class="seg" data-k="orient"><button data-v="auto">자동</button><button data-v="0">세로</button><button data-v="90">가로 (폰 위쪽이 왼쪽)</button><button data-v="-90">가로 (폰 위쪽이 오른쪽)</button></div>
+      <p class="note">자동이면 폰을 눕혀 찍을 때 사진이 가로로 저장되고 시간·주소도 바로 서요.</p></div>
     <div class="fld"><label>위치</label><div class="seg" data-k="pos"><button data-v="bl">왼쪽 아래</button><button data-v="br">오른쪽 아래</button><button data-v="tl">왼쪽 위</button><button data-v="tr">오른쪽 위</button></div></div>
     <div class="fld"><label>글자 크기</label><div class="seg" data-k="size"><button data-v="0.8">작게</button><button data-v="1">보통</button><button data-v="1.3">크게</button></div></div>
     <div class="fld"><label for="dfmt">날짜 형식</label><select id="dfmt"><option value="dot">2026.12.03</option><option value="dash">2026-12-03</option><option value="ko">2026년 12월 3일</option></select></div>
@@ -164,7 +166,7 @@ const video = document.createElement('video');
 video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
 const FONT = '"Noto Sans KR", system-ui, sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
-const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
+const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, orient:'auto', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
 let S = {...DEF};
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('tscam') || '{}') || {}; } catch (e) {}
@@ -244,52 +246,56 @@ function drawStamp(c, W, H, d) {
   const m = 12 * u, maxW = W - 2 * m;
   let bw, bh, paint;
   if (S.style === 'board') {
-    const rows = [['현장명', I.site], ['작업내용', I.memo], ...I.places, ['좌표', I.coord], ['일시', `${I.date} (${I.wd.slice(0,1)}) ${I.time}`], ['작성자', I.author]].filter(r => r[1]);
-    const fs = 10 * u, rh = 17 * u, pad = 5 * u, hh = 18 * u;
+    const rows = [['현장명', I.site], ['작업내용', I.memo], ...I.places.map(r => [r[0], r[1], 1]), ['좌표', I.coord], ['일시', `${I.date} (${I.wd.slice(0,1)}) ${I.time}`], ['작성자', I.author]].filter(r => r[1]);
+    const fs = 9 * u, bfs = 13 * u, pad = 5 * u, hh = 16 * u;
+    const rhOf = r => r[2] ? 21 * u : 15 * u, vfont = r => r[2] ? `700 ${bfs}px ${FONT}` : `500 ${fs}px ${FONT}`;
     c.font = `700 ${fs}px ${FONT}`;
     const lw = Math.max(...rows.map(r => c.measureText(r[0]).width)) + pad * 2;
-    c.font = `500 ${fs}px ${FONT}`;
-    const vw = Math.min(Math.max(120 * u, ...rows.map(r => c.measureText(r[1]).width)) + pad * 2, maxW - lw);
-    bw = lw + vw; bh = hh + rows.length * rh;
+    const vw = Math.min(Math.max(120 * u, ...rows.map(r => { c.font = vfont(r); return c.measureText(r[1]).width; })) + pad * 2, maxW - lw);
+    bw = lw + vw; bh = hh + rows.reduce((s, r) => s + rhOf(r), 0);
     paint = (x, y) => {
       c.fillStyle = '#fff'; c.fillRect(x, y, bw, bh);
       c.fillStyle = '#ffcc00'; c.fillRect(x, y, bw, hh);
       c.fillStyle = '#111'; c.font = `900 ${fs * 1.05}px ${FONT}`; c.textBaseline = 'middle';
       c.fillText('작업 기록', x + pad, y + hh / 2);
       c.strokeStyle = '#222'; c.lineWidth = Math.max(1, u * 0.8);
-      rows.forEach((r, i) => {
-        const ry = y + hh + i * rh;
+      let ry = y + hh;
+      rows.forEach(r => {
+        const rh = rhOf(r);
         c.beginPath(); c.moveTo(x, ry); c.lineTo(x + bw, ry); c.stroke();
         c.fillStyle = '#f1f1f1'; c.fillRect(x + c.lineWidth / 2, ry + c.lineWidth / 2, lw - c.lineWidth, rh - c.lineWidth);
         c.fillStyle = '#111'; c.font = `700 ${fs}px ${FONT}`; c.fillText(r[0], x + pad, ry + rh / 2);
-        c.font = `500 ${fs}px ${FONT}`; c.fillText(fit(c, r[1], vw - pad * 2), x + lw + pad, ry + rh / 2);
+        c.font = vfont(r); c.fillText(fit(c, r[1], vw - pad * 2), x + lw + pad, ry + rh / 2);
+        ry += rh;
       });
       c.beginPath(); c.moveTo(x + lw, y + hh); c.lineTo(x + lw, y + bh); c.stroke();
       c.strokeRect(x, y, bw, bh);
     };
   } else {
     const card = S.style === 'card', pad = card ? 10 * u : 0;
-    const tf = `700 ${30 * u}px ${FONT}`, df = `700 ${11 * u}px ${FONT}`, lf = `500 ${10.5 * u}px ${FONT}`;
+    const tf = `700 ${16 * u}px ${FONT}`, df = `700 ${8 * u}px ${FONT}`, lf = `500 ${9.5 * u}px ${FONT}`, af = `700 ${14 * u}px ${FONT}`;
     c.font = tf; const tw = c.measureText(I.time).width;
     c.font = df; const dw = Math.max(c.measureText(I.date).width, c.measureText(I.wd).width);
-    const lines = [...I.places.map(r => r[0] === '위치' ? r[1] : r[0] + ' ' + r[1]), I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean);
-    c.font = lf;
-    const lw = Math.max(0, ...lines.map(l => c.measureText(l).width));
-    const r1 = tw + 16 * u + dw, lh = 15 * u, top = 32 * u;
+    const lines = [
+      ...I.places.map(r => ({t: r[0] === '위치' ? r[1] : r[0] + ' ' + r[1], f: af, h: 19 * u})),
+      ...[I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean).map(t => ({t, f: lf, h: 13.5 * u}))
+    ].filter(l => l.t);
+    const lw = Math.max(0, ...lines.map(l => { c.font = l.f; return c.measureText(l.t).width; }));
+    const r1 = tw + 12 * u + dw, top = 19 * u;
     bw = Math.min(Math.max(r1, lw) + pad * 2, maxW);
-    bh = top + (lines.length ? 4 * u + lines.length * lh : 0) + pad * 2;
+    bh = top + (lines.length ? 3 * u + lines.reduce((s, l) => s + l.h, 0) : 0) + pad * 2;
     paint = (x, y) => {
       if (card) { c.fillStyle = 'rgba(0,0,0,.5)'; c.beginPath(); c.roundRect ? c.roundRect(x, y, bw, bh, 8 * u) : c.rect(x, y, bw, bh); c.fill(); }
       else { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 4 * u; c.shadowOffsetY = u; }
       const X = x + pad, Y = y + pad;
       c.textBaseline = 'top'; c.fillStyle = '#fff';
-      c.font = tf; c.fillText(I.time, X, Y - 2 * u);
-      c.fillStyle = '#ffcc00'; c.fillRect(X + tw + 6 * u, Y + 3 * u, 2.5 * u, 26 * u);
+      c.font = tf; c.fillText(I.time, X, Y);
+      c.fillStyle = '#ffcc00'; c.fillRect(X + tw + 4.5 * u, Y + 2 * u, 2 * u, 15 * u);
       c.fillStyle = '#fff'; c.font = df;
-      c.fillText(I.date, X + tw + 15 * u, Y + 3 * u);
-      c.fillText(I.wd, X + tw + 15 * u, Y + 17 * u);
-      c.font = lf;
-      lines.forEach((l, i) => c.fillText(fit(c, l, bw - pad * 2), X, Y + top + 4 * u + i * lh));
+      c.fillText(I.date, X + tw + 10 * u, Y + 1.5 * u);
+      c.fillText(I.wd, X + tw + 10 * u, Y + 10 * u);
+      let ly = Y + top + 3 * u;
+      lines.forEach(l => { c.font = l.f; c.fillText(fit(c, l.t, bw - pad * 2), X, ly); ly += l.h; });
       c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
     };
   }
@@ -299,25 +305,68 @@ function drawStamp(c, W, H, d) {
 }
 
 /* ---------- rendering ---------- */
-function frame(c, W, H, src, d, mirror) {
+/* Photo turn: how far (degrees, counter-clockwise) the picture must turn so the scene stands upright.
+   Auto mode reads gravity, so a phone held sideways with screen rotation locked still gives a landscape photo. */
+let physAngle = 0;
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  const ax = Math.abs(g.x), ay = Math.abs(g.y);
+  if (ax > 6 && ax > ay * 1.5) physAngle = g.x > 0 ? 90 : -90;
+  else if (ay > 6 && ay > ax * 1.5) physAngle = g.y > 0 ? 0 : 180;
+}
+window.addEventListener('devicemotion', onMotion);
+let motionAsked = false;
+function askMotion() {
+  if (motionAsked) return; motionAsked = true;
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().catch(() => {});
+}
+document.addEventListener('click', askMotion, {once: true});
+const norm = a => { a = ((a % 360) + 360) % 360; return a === 270 ? -90 : a; };
+function turn(isLive) {
+  if (S.orient !== 'auto') return Number(S.orient);
+  if (!isLive) return 0;
+  const sa = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  return norm(physAngle - sa);
+}
+// source (W×H) → upright picture; and the reverse, for drawing the stamp on the live preview
+const fwdM = (r, W, H) => r === 90 ? [0, -1, 1, 0, 0, W] : r === -90 ? [0, 1, -1, 0, H, 0] : r === 180 ? [-1, 0, 0, -1, W, H] : [1, 0, 0, 1, 0, 0];
+const invM = (r, W, H) => r === 90 ? [0, 1, -1, 0, W, 0] : r === -90 ? [0, -1, 1, 0, 0, H] : r === 180 ? [-1, 0, 0, -1, W, H] : [1, 0, 0, 1, 0, 0];
+const outSize = (r, W, H) => (r === 90 || r === -90) ? [H, W] : [W, H];
+function drawSrc(c, W, H, src, mirror) {
   c.save();
   if (mirror) { c.translate(W, 0); c.scale(-1, 1); }
   c.drawImage(src, 0, 0, W, H);
   c.restore();
-  drawStamp(c, W, H, d);
+}
+// preview: picture as the camera sees it, stamp turned to read upright in the hand
+function preview(c, W, H, src, d, mirror, r) {
+  drawSrc(c, W, H, src, mirror);
+  const [oW, oH] = outSize(r, W, H);
+  c.save(); c.transform(...invM(r, W, H)); drawStamp(c, oW, oH, d); c.restore();
+}
+// saved photo: picture turned upright, stamp drawn straight on top
+function render(src, W, H, d, mirror, r) {
+  const [oW, oH] = outSize(r, W, H);
+  const off = document.createElement('canvas'); off.width = oW; off.height = oH;
+  const c = off.getContext('2d');
+  c.save(); c.transform(...fwdM(r, W, H)); drawSrc(c, W, H, src, mirror); c.restore();
+  drawStamp(c, oW, oH, d);
+  return off;
 }
 function loop() {
   if (live && video.readyState >= 2) {
     const W = video.videoWidth, H = video.videoHeight;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    frame(ctx, W, H, video, new Date(), facing === 'user');
+    preview(ctx, W, H, video, new Date(), facing === 'user', turn(true));
   }
   requestAnimationFrame(loop);
 }
 function paintStill() {
   if (live || !still) return;
-  cv.width = still.naturalWidth; cv.height = still.naturalHeight;
-  frame(ctx, cv.width, cv.height, still, stillTime, false);
+  const r = turn(false), W = still.naturalWidth, H = still.naturalHeight;
+  const [oW, oH] = outSize(r, W, H);
+  cv.width = oW; cv.height = oH;
+  ctx.drawImage(render(still, W, H, stillTime, false, r), 0, 0);
 }
 setInterval(() => { if (!live && still) paintStill(); }, 1000);
 
@@ -400,9 +449,9 @@ const fname = d => `TS_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate()
 function capture() {
   if (!live && !still) { $('file').click(); return; }
   const d = live ? new Date() : stillTime;
-  const W = cv.width, H = cv.height;
-  const off = document.createElement('canvas'); off.width = W; off.height = H;
-  frame(off.getContext('2d'), W, H, live ? video : still, d, live && facing === 'user');
+  const src = live ? video : still;
+  const W = live ? video.videoWidth : still.naturalWidth, H = live ? video.videoHeight : still.naturalHeight;
+  const off = render(src, W, H, d, live && facing === 'user', turn(live));
   const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
   off.toBlob(b => {
     if (!b) { toast('사진을 만들지 못했어요.'); return; }

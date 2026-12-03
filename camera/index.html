@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>타임스탬프 카메라</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
+<style>
+/* VOICE: a working tool, quiet and quick — the photo is the hero
+   IDEA: a field camera body; the viewfinder fills the screen, controls sit on a black grip
+   PICTURE: the live viewfinder with the stamp burned in, exactly as it will be saved
+   COLOUR and TYPE: camera black, white text, one safety-yellow accent; Noto Sans KR
+   LAYOUT: top status strip, full viewfinder, bottom grip (gallery, shutter, flip); settings slide up as a sheet */
+:root{color-scheme:dark;--bg:#000;--grip:#0d0d0d;--ink:#f4f4f4;--dim:#9a9a9a;--line:#2a2a2a;--acc:#ffcc00}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.top{display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:14px}
+.top h1{font-size:16px;font-weight:700;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:99px;background:#1b1b1b;color:var(--dim);white-space:nowrap;font-size:13px}
+.chip i{width:8px;height:8px;border-radius:50%;background:#666;display:block}
+.chip.ok i{background:#3ddc84}.chip.warn i{background:var(--acc)}
+.icon{width:44px;height:44px;border-radius:50%;border:0;background:#1b1b1b;display:grid;place-items:center}
+.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.view{flex:1;position:relative;display:grid;place-items:center;overflow:hidden;background:#050505}
+#cv{max-width:100%;max-height:100%;width:auto;height:auto;display:block}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+.flash.on{opacity:.85;transition:none}
+.empty{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:var(--dim)}
+.empty.show{display:flex}
+.empty p{margin:0;max-width:34ch}
+.btn{min-height:44px;padding:10px 18px;border-radius:12px;border:0;background:var(--acc);color:#111;font-weight:700}
+.btn.ghost{background:#1f1f1f;color:var(--ink)}
+.grip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:14px 22px 18px;background:var(--grip)}
+.thumb{width:52px;height:52px;border-radius:10px;border:2px solid #333;background:#1a1a1a center/cover;justify-self:start;position:relative}
+.thumb b{position:absolute;top:-8px;right:-8px;background:var(--acc);color:#111;font-size:12px;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;padding:0 5px}
+.thumb b:empty{display:none}
+.shutter{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:transparent;padding:5px}
+.shutter span{display:block;width:100%;height:100%;border-radius:50%;background:#fff;transition:transform .1s}
+.shutter:active span{transform:scale(.88)}
+.grip .icon{justify-self:end}
+.sheet{position:fixed;inset:auto 0 0 0;max-height:82vh;overflow:auto;background:#141414;border-radius:18px 18px 0 0;padding:8px 18px calc(24px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease;z-index:5;border-top:1px solid var(--line)}
+.sheet.open{transform:none}
+.sheet header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-8px;background:#141414;padding:10px 0;z-index:1}
+.sheet h2{font-size:18px;margin:0}
+.grp{border-top:1px solid var(--line);padding:14px 0}
+.grp h3{font-size:13px;color:var(--dim);margin:0 0 10px;font-weight:500}
+.fld{display:grid;gap:6px;margin-bottom:12px}
+.fld label{font-size:14px}
+.fld input[type=text],select{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid #333;background:#0c0c0c;font-size:16px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;min-height:40px;padding:8px 12px;border-radius:10px;border:1px solid #333;background:#0c0c0c;font-size:14px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--acc);color:#111;border-color:var(--acc);font-weight:700}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:15px}
+.tg input{width:22px;height:22px;accent-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.note{font-size:13px;color:var(--dim);margin:4px 0 0}
+.shade{position:fixed;inset:0;background:#000a;z-index:4;display:none}
+.shade.show{display:block}
+.viewer{position:fixed;inset:0;background:#000;z-index:6;display:none;flex-direction:column}
+.viewer.show{display:flex}
+.viewer .img{flex:1;display:grid;place-items:center;overflow:hidden;padding:8px}
+.viewer img{max-width:100%;max-height:100%;object-fit:contain}
+.viewer .bar{display:flex;gap:8px;justify-content:center;padding:14px;flex-wrap:wrap;background:var(--grip)}
+.strip{display:flex;gap:6px;overflow-x:auto;padding:8px 14px;background:var(--grip);scroll-snap-type:x mandatory}
+.strip button{flex:none;width:56px;height:56px;border-radius:8px;border:2px solid transparent;background:#222 center/cover;scroll-snap-align:start}
+.strip button[aria-current=true]{border-color:var(--acc)}
+.toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){.sheet,.flash,.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>타임스탬프 카메라</h1>
+  <span class="chip" id="gps"><i></i><span>위치 확인 전</span></span>
+  <button class="icon" id="openSet" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div>
+
+<div class="view" id="view">
+  <canvas id="cv" width="1280" height="960" aria-label="카메라 미리보기"></canvas>
+  <div class="flash" id="flash"></div>
+  <div class="empty" id="empty">
+    <p id="emptyMsg">카메라를 켜는 중이에요…</p>
+    <div class="row" style="justify-content:center">
+      <button class="btn" id="pickBtn">사진 찍기 / 불러오기</button>
+      <button class="btn ghost" id="retryCam">카메라 다시 시도</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="file" accept="image/*" capture="environment" hidden>
+
+<div class="grip">
+  <button class="thumb" id="thumb" aria-label="찍은 사진 보기"><b id="count"></b></button>
+  <button class="shutter" id="shutter" aria-label="촬영"><span></span></button>
+  <button class="icon" id="flip" aria-label="전면/후면 카메라 전환"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v12H3z"/><path d="M9 13a3 3 0 0 0 5.6 1.5M15 12a3 3 0 0 0-5.6-1.5"/><path d="M14.5 15.5v-1.2h1.2M9.5 9.3v1.2H8.3"/></svg></button>
+</div>
+
+<div class="shade" id="shade"></div>
+<section class="sheet" id="sheet" aria-label="설정">
+  <header><h2>설정</h2><button class="btn ghost" id="closeSet">완료</button></header>
+  <div class="grp">
+    <h3>새길 내용</h3>
+    <div class="fld"><label for="site">현장명 / 제목</label><input type="text" id="site" placeholder="예: 강남 3공구 배관 점검"></div>
+    <div class="fld"><label for="memo">메모 / 작업내용</label><input type="text" id="memo" placeholder="예: 누수 부위 확인 전"></div>
+    <div class="fld"><label for="author">작성자</label><input type="text" id="author" placeholder="예: 홍길동"></div>
+    <div class="fld"><label for="place">위치 (자동 주소 대신 직접 적기)</label><input type="text" id="place" placeholder="비워 두면 GPS 위치를 사용해요"></div>
+  </div>
+  <div class="grp">
+    <h3>표시 항목</h3>
+    <label class="tg">초 단위 시간<input type="checkbox" id="showSec"></label>
+    <label class="tg">주소<input type="checkbox" id="showAddr"></label>
+    <label class="tg">GPS 좌표<input type="checkbox" id="showCoord"></label>
+    <label class="tg">GPS로 주소 찾기 (인터넷 사용)<input type="checkbox" id="lookup"></label>
+    <div class="fld"><label>주소 형식</label><div class="seg" data-k="afmt"><button data-v="jibun">지번 (구주소)</button><button data-v="road">도로명</button><button data-v="both">둘 다</button></div></div>
+    <p class="note">주소 찾기는 좌표를 카카오 지도에 보내 주소로 바꿔요. 끄면 좌표만 써요.</p>
+  </div>
+  <div class="grp">
+    <h3>모양</h3>
+    <div class="fld"><label>스타일</label><div class="seg" data-k="style"><button data-v="classic">기본</button><button data-v="card">카드</button><button data-v="board">작업 보드</button></div></div>
+    <div class="fld"><label>위치</label><div class="seg" data-k="pos"><button data-v="bl">왼쪽 아래</button><button data-v="br">오른쪽 아래</button><button data-v="tl">왼쪽 위</button><button data-v="tr">오른쪽 위</button></div></div>
+    <div class="fld"><label>글자 크기</label><div class="seg" data-k="size"><button data-v="0.8">작게</button><button data-v="1">보통</button><button data-v="1.3">크게</button></div></div>
+    <div class="fld"><label for="dfmt">날짜 형식</label><select id="dfmt"><option value="dot">2026.12.03</option><option value="dash">2026-12-03</option><option value="ko">2026년 12월 3일</option></select></div>
+  </div>
+  <div class="grp">
+    <h3>저장</h3>
+    <label class="tg">촬영하면 바로 저장<input type="checkbox" id="autoSave"></label>
+    <div class="fld"><label for="quality">화질</label><select id="quality"><option value="0.92">높음</option><option value="0.8">보통 (용량 작게)</option></select></div>
+  </div>
+</section>
+
+<div class="viewer" id="viewer" role="dialog" aria-label="찍은 사진">
+  <div class="img"><img id="vimg" alt="찍은 사진"></div>
+  <div class="strip" id="strip"></div>
+  <div class="bar">
+    <button class="btn" id="vsave">저장</button>
+    <button class="btn ghost" id="vdel">삭제</button>
+    <button class="btn ghost" id="vclose">닫기</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=4421ecfa7ea279c190db811c789e450d&libraries=services&autoload=false" onerror="window.__kakaoFail=true"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const video = document.createElement('video');
+video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
+const FONT = '"Noto Sans KR", system-ui, sans-serif';
+const WD = ['일','월','화','수','목','금','토'];
+const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'jibun', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
+let S = {...DEF};
+try { S = {...DEF, ...JSON.parse(localStorage.getItem('tscam') || '{}')}; } catch (e) {}
+const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); } catch (e) {} };
+
+let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
+let geo = null, addrJ = '', addrR = '', lastLookup = null, kgeo = null;
+const addrText = () => S.afmt === 'road' ? (addrR || addrJ) : S.afmt === 'both' ? [addrJ, addrR && addrR !== addrJ ? '(' + addrR + ')' : ''].filter(Boolean).join(' ') : (addrJ || addrR);
+const shots = []; let cur = -1;
+let downloads = null;
+
+/* ---------- settings UI ---------- */
+['site','memo','author','place'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('input', e => { S[k] = e.target.value; persist(); paintStill(); }); });
+['showSec','showAddr','showCoord','lookup','autoSave'].forEach(k => { $(k).checked = !!S[k]; $(k).addEventListener('change', e => { S[k] = e.target.checked; persist(); if (k === 'lookup') reverse(true); paintStill(); }); });
+['dfmt','quality'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('change', e => { S[k] = e.target.value; persist(); paintStill(); }); });
+document.querySelectorAll('.seg').forEach(seg => {
+  const k = seg.dataset.k;
+  const sync = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === S[k])));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[k] = b.dataset.v; persist(); sync(); paintStill(); });
+  sync();
+});
+const openSheet = v => { $('sheet').classList.toggle('open', v); $('shade').classList.toggle('show', v); };
+$('openSet').onclick = () => openSheet(true);
+$('closeSet').onclick = () => openSheet(false);
+$('shade').onclick = () => openSheet(false);
+
+let tT; const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('show'), 2400); };
+
+/* ---------- stamp text ---------- */
+const p2 = n => String(n).padStart(2, '0');
+function stampInfo(d) {
+  const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
+  const date = S.dfmt === 'ko' ? `${y}년 ${m}월 ${day}일` : S.dfmt === 'dash' ? `${y}-${p2(m)}-${p2(day)}` : `${y}.${p2(m)}.${p2(day)}`;
+  const time = `${p2(d.getHours())}:${p2(d.getMinutes())}` + (S.showSec ? `:${p2(d.getSeconds())}` : '');
+  const place = S.place.trim() || (S.showAddr ? addrText() : '');
+  const coord = S.showCoord && geo ? `${geo.lat.toFixed(6)}, ${geo.lon.toFixed(6)}` + (geo.acc ? `  ±${Math.round(geo.acc)}m` : '') : '';
+  return {date, time, wd: WD[d.getDay()] + '요일', place, coord, site: S.site.trim(), memo: S.memo.trim(), author: S.author.trim()};
+}
+function fit(c, text, max) {
+  if (c.measureText(text).width <= max) return text;
+  let t = text; while (t.length > 1 && c.measureText(t + '…').width > max) t = t.slice(0, -1);
+  return t + '…';
+}
+function drawStamp(c, W, H, d) {
+  const I = stampInfo(d);
+  const u = Math.min(W, H) / 360 * Number(S.size);
+  const m = 12 * u, maxW = W - 2 * m;
+  let bw, bh, paint;
+  if (S.style === 'board') {
+    const rows = [['현장명', I.site], ['작업내용', I.memo], ['위치', I.place], ['좌표', I.coord], ['일시', `${I.date} (${I.wd.slice(0,1)}) ${I.time}`], ['작성자', I.author]].filter(r => r[1]);
+    const fs = 10 * u, rh = 17 * u, pad = 5 * u, hh = 18 * u;
+    c.font = `700 ${fs}px ${FONT}`;
+    const lw = Math.max(...rows.map(r => c.measureText(r[0]).width)) + pad * 2;
+    c.font = `500 ${fs}px ${FONT}`;
+    const vw = Math.min(Math.max(120 * u, ...rows.map(r => c.measureText(r[1]).width)) + pad * 2, maxW - lw);
+    bw = lw + vw; bh = hh + rows.length * rh;
+    paint = (x, y) => {
+      c.fillStyle = '#fff'; c.fillRect(x, y, bw, bh);
+      c.fillStyle = '#ffcc00'; c.fillRect(x, y, bw, hh);
+      c.fillStyle = '#111'; c.font = `900 ${fs * 1.05}px ${FONT}`; c.textBaseline = 'middle';
+      c.fillText('작업 기록', x + pad, y + hh / 2);
+      c.strokeStyle = '#222'; c.lineWidth = Math.max(1, u * 0.8);
+      rows.forEach((r, i) => {
+        const ry = y + hh + i * rh;
+        c.beginPath(); c.moveTo(x, ry); c.lineTo(x + bw, ry); c.stroke();
+        c.fillStyle = '#f1f1f1'; c.fillRect(x + c.lineWidth / 2, ry + c.lineWidth / 2, lw - c.lineWidth, rh - c.lineWidth);
+        c.fillStyle = '#111'; c.font = `700 ${fs}px ${FONT}`; c.fillText(r[0], x + pad, ry + rh / 2);
+        c.font = `500 ${fs}px ${FONT}`; c.fillText(fit(c, r[1], vw - pad * 2), x + lw + pad, ry + rh / 2);
+      });
+      c.beginPath(); c.moveTo(x + lw, y + hh); c.lineTo(x + lw, y + bh); c.stroke();
+      c.strokeRect(x, y, bw, bh);
+    };
+  } else {
+    const card = S.style === 'card', pad = card ? 10 * u : 0;
+    const tf = `700 ${30 * u}px ${FONT}`, df = `700 ${11 * u}px ${FONT}`, lf = `500 ${10.5 * u}px ${FONT}`;
+    c.font = tf; const tw = c.measureText(I.time).width;
+    c.font = df; const dw = Math.max(c.measureText(I.date).width, c.measureText(I.wd).width);
+    const lines = [I.place, I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean);
+    c.font = lf;
+    const lw = Math.max(0, ...lines.map(l => c.measureText(l).width));
+    const r1 = tw + 16 * u + dw, lh = 15 * u, top = 32 * u;
+    bw = Math.min(Math.max(r1, lw) + pad * 2, maxW);
+    bh = top + (lines.length ? 4 * u + lines.length * lh : 0) + pad * 2;
+    paint = (x, y) => {
+      if (card) { c.fillStyle = 'rgba(0,0,0,.5)'; c.beginPath(); c.roundRect ? c.roundRect(x, y, bw, bh, 8 * u) : c.rect(x, y, bw, bh); c.fill(); }
+      else { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 4 * u; c.shadowOffsetY = u; }
+      const X = x + pad, Y = y + pad;
+      c.textBaseline = 'top'; c.fillStyle = '#fff';
+      c.font = tf; c.fillText(I.time, X, Y - 2 * u);
+      c.fillStyle = '#ffcc00'; c.fillRect(X + tw + 6 * u, Y + 3 * u, 2.5 * u, 26 * u);
+      c.fillStyle = '#fff'; c.font = df;
+      c.fillText(I.date, X + tw + 15 * u, Y + 3 * u);
+      c.fillText(I.wd, X + tw + 15 * u, Y + 17 * u);
+      c.font = lf;
+      lines.forEach((l, i) => c.fillText(fit(c, l, bw - pad * 2), X, Y + top + 4 * u + i * lh));
+      c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+    };
+  }
+  const x = S.pos[1] === 'l' ? m : W - m - bw;
+  const y = S.pos[0] === 't' ? m : H - m - bh;
+  c.save(); paint(x, y); c.restore();
+}
+
+/* ---------- rendering ---------- */
+function frame(c, W, H, src, d, mirror) {
+  c.save();
+  if (mirror) { c.translate(W, 0); c.scale(-1, 1); }
+  c.drawImage(src, 0, 0, W, H);
+  c.restore();
+  drawStamp(c, W, H, d);
+}
+function loop() {
+  if (live && video.readyState >= 2) {
+    const W = video.videoWidth, H = video.videoHeight;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    frame(ctx, W, H, video, new Date(), facing === 'user');
+  }
+  requestAnimationFrame(loop);
+}
+function paintStill() {
+  if (live || !still) return;
+  cv.width = still.naturalWidth; cv.height = still.naturalHeight;
+  frame(ctx, cv.width, cv.height, still, stillTime, false);
+}
+setInterval(() => { if (!live && still) paintStill(); }, 1000);
+
+/* ---------- camera ---------- */
+function showEmpty(msg) { $('emptyMsg').textContent = msg; $('empty').classList.add('show'); }
+async function startCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  live = false;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showEmpty('이 화면에서는 실시간 카메라를 쓸 수 없어요. 아래 버튼으로 사진을 찍거나 불러오면 정보를 새겨 드려요.');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1920}, height: {ideal: 1440}}, audio: false});
+    video.srcObject = stream; await video.play();
+    live = true; still = null; $('empty').classList.remove('show');
+  } catch (e) {
+    showEmpty(e && e.name === 'NotAllowedError'
+      ? '카메라 권한이 거부됐어요. 브라우저 주소창의 권한 설정에서 카메라를 허용하거나, 아래 버튼으로 사진을 찍어 주세요.'
+      : '실시간 카메라를 켤 수 없어요. 아래 버튼으로 사진을 찍거나 불러오면 정보를 새겨 드려요.');
+  }
+}
+$('retryCam').onclick = startCam;
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+$('pickBtn').onclick = () => $('file').click();
+$('file').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    still = img;
+    stillTime = Date.now() - f.lastModified < 120000 ? new Date() : new Date(f.lastModified);
+    $('empty').classList.remove('show'); paintStill();
+    toast('사진에 정보를 새겼어요. 셔터를 누르면 보관함에 담겨요.');
+  };
+  img.src = URL.createObjectURL(f);
+  e.target.value = '';
+});
+
+/* ---------- location ---------- */
+function setGps(state, text) { const g = $('gps'); g.className = 'chip ' + state; g.lastElementChild.textContent = text; }
+async function reverse(force) {
+  if (!geo || !S.lookup) return;
+  if (!force && lastLookup && Math.abs(lastLookup.lat - geo.lat) < 0.0003 && Math.abs(lastLookup.lon - geo.lon) < 0.0003) return;
+  lastLookup = {lat: geo.lat, lon: geo.lon};
+  if (kgeo) {
+    kgeo.coord2Address(geo.lon, geo.lat, (res, status) => {
+      if (status !== kakao.maps.services.Status.OK || !res.length) return;
+      const r = res[0];
+      addrJ = r.address ? r.address.address_name : '';
+      addrR = r.road_address ? r.road_address.address_name + (r.road_address.building_name ? ' ' + r.road_address.building_name : '') : '';
+      paintStill();
+    });
+    return;
+  }
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ko&lat=${geo.lat}&lon=${geo.lon}`);
+    const j = await r.json(); const a = j.address || {};
+    const parts = [a.province || a.state, a.city || a.county, a.borough || a.city_district, a.suburb || a.quarter || a.neighbourhood, a.road, a.house_number].filter(Boolean);
+    addrR = [...new Set(parts)].join(' ') || String(j.display_name || ''); addrJ = '';
+    paintStill();
+  } catch (e) { addrR = ''; }
+}
+function initKakao() {
+  if (window.__kakaoFail || typeof kakao === 'undefined' || !kakao.maps) return;
+  kakao.maps.load(() => {
+    try { kgeo = new kakao.maps.services.Geocoder(); reverse(true); } catch (e) { kgeo = null; }
+  });
+}
+function startGeo() {
+  if (!navigator.geolocation) { setGps('warn', '위치 없음'); return; }
+  setGps('', '위치 확인 중');
+  navigator.geolocation.watchPosition(p => {
+    geo = {lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy};
+    setGps('ok', `GPS ±${Math.round(geo.acc)}m`); reverse(false); paintStill();
+  }, () => setGps('warn', '위치 없음 · 직접 입력'), {enableHighAccuracy: true, maximumAge: 10000, timeout: 20000});
+}
+
+/* ---------- capture & gallery ---------- */
+const fname = d => `TS_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.jpg`;
+function capture() {
+  if (!live && !still) { $('file').click(); return; }
+  const d = live ? new Date() : stillTime;
+  const W = cv.width, H = cv.height;
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  frame(off.getContext('2d'), W, H, live ? video : still, d, live && facing === 'user');
+  const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
+  off.toBlob(b => {
+    if (!b) { toast('사진을 만들지 못했어요.'); return; }
+    shots.push({blob: b, url: URL.createObjectURL(b), name: fname(d)});
+    updThumb();
+    if (S.autoSave) save(shots.length - 1);
+  }, 'image/jpeg', Number(S.quality));
+}
+function updThumb() {
+  const t = $('thumb'), last = shots[shots.length - 1];
+  t.style.backgroundImage = last ? `url("${last.url}")` : '';
+  $('count').textContent = shots.length ? String(shots.length) : '';
+}
+async function save(i) {
+  const s = shots[i]; if (!s) return;
+  if (downloads) {
+    try { await downloads.save({filename: s.name, data: s.blob}); toast('저장했어요.'); }
+    catch (e) { toast(e && e.code === 'declined' ? '저장을 취소했어요.' : '이 화면에서는 저장할 수 없어요.'); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = s.url; a.download = s.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('저장했어요: ' + s.name);
+}
+function openViewer(i) {
+  if (!shots.length) { toast('아직 찍은 사진이 없어요.'); return; }
+  cur = Math.max(0, Math.min(i, shots.length - 1));
+  $('vimg').src = shots[cur].url;
+  $('strip').innerHTML = shots.map((s, k) => `<button data-i="${k}" aria-label="사진 ${k + 1}" aria-current="${k === cur}" style="background-image:url('${s.url}')"></button>`).join('');
+  $('viewer').classList.add('show');
+  const on = $('strip').querySelector('[aria-current=true]'); if (on) on.scrollIntoView({inline: 'center', block: 'nearest'});
+}
+$('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (b) openViewer(Number(b.dataset.i)); });
+$('thumb').onclick = () => openViewer(shots.length - 1);
+$('vclose').onclick = () => $('viewer').classList.remove('show');
+$('vsave').onclick = () => save(cur);
+$('vdel').onclick = () => {
+  const [s] = shots.splice(cur, 1); if (s) URL.revokeObjectURL(s.url);
+  updThumb();
+  if (shots.length) openViewer(cur); else $('viewer').classList.remove('show');
+};
+$('shutter').onclick = capture;
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,select')) return;
+  if (e.code === 'Space' || e.key === 'Enter') { if (!$('viewer').classList.contains('show') && !$('sheet').classList.contains('open')) { e.preventDefault(); capture(); } }
+  if (e.key === 'Escape') { $('viewer').classList.remove('show'); openSheet(false); }
+  if ($('viewer').classList.contains('show')) { if (e.key === 'ArrowLeft') openViewer(cur - 1); if (e.key === 'ArrowRight') openViewer(cur + 1); }
+});
+
+/* ---------- start ---------- */
+initKakao();
+(document.fonts ? document.fonts.load(`700 20px "Noto Sans KR"`) : Promise.resolve()).catch(() => {}).finally(() => { loop(); });
+startCam(); startGeo();
+}
+</script>
+</body>
+</html>

@@ -44,7 +44,9 @@ button{cursor:pointer}
 .empty p{margin:0;max-width:34ch}
 .btn{min-height:44px;padding:10px 18px;border-radius:12px;border:0;background:var(--acc);color:#111;font-weight:700}
 .btn.ghost{background:#1f1f1f;color:var(--ink)}
-.grip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:14px 22px 18px;background:var(--grip)}
+.grip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:12px 22px 16px;background:var(--grip);flex:none}
+.top{flex:none}
+@media (max-height:640px){.shutter{width:64px;height:64px}.grip{padding:8px 18px 10px}.top{padding:6px 12px}}
 .thumb{width:52px;height:52px;border-radius:10px;border:2px solid #333;background:#1a1a1a center/cover;justify-self:start;position:relative}
 .thumb b{position:absolute;top:-8px;right:-8px;background:var(--acc);color:#111;font-size:12px;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;padding:0 5px}
 .thumb b:empty{display:none}
@@ -133,6 +135,7 @@ button{cursor:pointer}
   <div class="grp">
     <h3>모양</h3>
     <div class="fld"><label>스타일</label><div class="seg" data-k="style"><button data-v="classic">기본</button><button data-v="card">카드</button><button data-v="board">작업 보드</button></div></div>
+    <div class="fld"><label>사진 모양</label><div class="seg" data-k="ratio"><button data-v="fill">화면 꽉 채우기</button><button data-v="full">카메라 원본 그대로</button></div></div>
     <div class="fld"><label>사진 방향</label><div class="seg" data-k="orient"><button data-v="auto">자동</button><button data-v="0">세로</button><button data-v="90">가로 (폰 위쪽이 왼쪽)</button><button data-v="-90">가로 (폰 위쪽이 오른쪽)</button></div>
       <p class="note">자동이면 폰을 눕혀 찍을 때 사진이 가로로 저장되고 시간·주소도 바로 서요.</p></div>
     <div class="fld"><label>위치</label><div class="seg" data-k="pos"><button data-v="bl">왼쪽 아래</button><button data-v="br">오른쪽 아래</button><button data-v="tl">왼쪽 위</button><button data-v="tr">오른쪽 위</button></div></div>
@@ -170,7 +173,7 @@ video.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;opaci
 document.getElementById('view').appendChild(video);
 const FONT = '"Noto Sans KR", system-ui, sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
-const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, orient:'auto', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
+const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, orient:'auto', ratio:'fill', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
 let S = {...DEF};
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('tscam') || '{}') || {}; } catch (e) {}
@@ -220,6 +223,15 @@ $('openSet').onclick = () => openSheet(true);
     } catch (e) { toast('이 휴대폰에서는 전체 화면을 쓸 수 없어요. 홈 화면에 추가해서 열어 주세요.'); }
   };
 }
+// size the page to the part of the screen really visible, so the shutter row is never pushed under the phone's bottom bar
+function fitH() {
+  const h = window.visualViewport ? visualViewport.height : innerHeight;
+  if (h > 200) document.body.style.height = Math.round(h) + 'px';
+}
+fitH();
+window.addEventListener('resize', fitH);
+if (window.visualViewport) visualViewport.addEventListener('resize', fitH);
+['fullscreenchange', 'webkitfullscreenchange', 'orientationchange'].forEach(ev => document.addEventListener(ev, () => { fitH(); setTimeout(fitH, 300); }));
 $('reload').onclick = () => {
   if (shots.length && !confirmReload) { confirmReload = true; toast('저장 안 한 사진이 사라져요. 한 번 더 누르면 새로고침해요.'); setTimeout(() => { confirmReload = false; }, 3000); return; }
   location.reload();
@@ -336,32 +348,42 @@ function turn(isLive) {
 const fwdM = (r, W, H) => r === 90 ? [0, -1, 1, 0, 0, W] : r === -90 ? [0, 1, -1, 0, H, 0] : r === 180 ? [-1, 0, 0, -1, W, H] : [1, 0, 0, 1, 0, 0];
 const invM = (r, W, H) => r === 90 ? [0, 1, -1, 0, W, 0] : r === -90 ? [0, -1, 1, 0, 0, H] : r === 180 ? [-1, 0, 0, -1, W, H] : [1, 0, 0, 1, 0, 0];
 const outSize = (r, W, H) => (r === 90 || r === -90) ? [H, W] : [W, H];
-function drawSrc(c, W, H, src, mirror) {
+function drawSrc(c, W, H, src, mirror, cr) {
   c.save();
   if (mirror) { c.translate(W, 0); c.scale(-1, 1); }
-  c.drawImage(src, 0, 0, W, H);
+  if (cr) c.drawImage(src, cr[0], cr[1], cr[2], cr[3], 0, 0, W, H);
+  else c.drawImage(src, 0, 0, W, H);
   c.restore();
 }
+// "꽉 채우기": cut the camera picture to the shape of the screen area, so preview and photo match and fill it
+function cropFor(vw, vh) {
+  const v = $('view'), want = v.clientWidth / Math.max(1, v.clientHeight);
+  if (S.ratio !== 'fill' || !isFinite(want) || want <= 0) return [0, 0, vw, vh];
+  const have = vw / vh;
+  if (Math.abs(have - want) / want < 0.02) return [0, 0, vw, vh];
+  if (have > want) { const sw = Math.round(vh * want); return [Math.round((vw - sw) / 2), 0, sw, vh]; }
+  const sh = Math.round(vw / want); return [0, Math.round((vh - sh) / 2), vw, sh];
+}
 // preview: picture as the camera sees it, stamp turned to read upright in the hand
-function preview(c, W, H, src, d, mirror, r) {
-  drawSrc(c, W, H, src, mirror);
+function preview(c, W, H, src, d, mirror, r, cr) {
+  drawSrc(c, W, H, src, mirror, cr);
   const [oW, oH] = outSize(r, W, H);
   c.save(); c.transform(...invM(r, W, H)); drawStamp(c, oW, oH, d); c.restore();
 }
 // saved photo: picture turned upright, stamp drawn straight on top
-function render(src, W, H, d, mirror, r) {
+function render(src, W, H, d, mirror, r, cr) {
   const [oW, oH] = outSize(r, W, H);
   const off = document.createElement('canvas'); off.width = oW; off.height = oH;
   const c = off.getContext('2d');
-  c.save(); c.transform(...fwdM(r, W, H)); drawSrc(c, W, H, src, mirror); c.restore();
+  c.save(); c.transform(...fwdM(r, W, H)); drawSrc(c, W, H, src, mirror, cr); c.restore();
   drawStamp(c, oW, oH, d);
   return off;
 }
 function loop() {
   if (live && video.readyState >= 2) {
-    const W = video.videoWidth, H = video.videoHeight;
+    const cr = cropFor(video.videoWidth, video.videoHeight), W = cr[2], H = cr[3];
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    preview(ctx, W, H, video, new Date(), facing === 'user', turn(true));
+    preview(ctx, W, H, video, new Date(), facing === 'user', turn(true), cr);
   }
   requestAnimationFrame(loop);
 }
@@ -385,7 +407,8 @@ async function startCam() {
   }
   try {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1920}, height: {ideal: 1440}}, audio: false});
+      const tall = innerHeight >= innerWidth;
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: tall ? 1080 : 1920}, height: {ideal: tall ? 1920 : 1080}}, audio: false});
     } catch (e1) {
       if (e1 && e1.name === 'NotAllowedError') throw e1;
       stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing}, audio: false});
@@ -478,8 +501,9 @@ function capture() {
   if (!live && !still) { $('file').click(); return; }
   const d = live ? new Date() : stillTime;
   const src = live ? video : still;
-  const W = live ? video.videoWidth : still.naturalWidth, H = live ? video.videoHeight : still.naturalHeight;
-  const off = render(src, W, H, d, live && facing === 'user', turn(live));
+  const cr = live ? cropFor(video.videoWidth, video.videoHeight) : null;
+  const W = live ? cr[2] : still.naturalWidth, H = live ? cr[3] : still.naturalHeight;
+  const off = render(src, W, H, d, live && facing === 'user', turn(live), cr);
   const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
   off.toBlob(b => {
     if (!b) { toast('사진을 만들지 못했어요.'); return; }

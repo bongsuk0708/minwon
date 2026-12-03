@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>타임스탬프 카메라</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="타임스탬프">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
 <style>
@@ -14,7 +22,8 @@
    LAYOUT: top status strip, full viewfinder, bottom grip (gallery, shutter, flip); settings slide up as a sheet */
 :root{color-scheme:dark;--bg:#000;--grip:#0d0d0d;--ink:#f4f4f4;--dim:#9a9a9a;--line:#2a2a2a;--acc:#ffcc00}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html,body{height:100%;height:100dvh}
+@media (max-width:440px){.top h1{display:none}.top .chip{margin-right:auto}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -27,7 +36,7 @@ button{cursor:pointer}
 .icon{width:44px;height:44px;border-radius:50%;border:0;background:#1b1b1b;display:grid;place-items:center}
 .icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .view{flex:1;position:relative;display:grid;place-items:center;overflow:hidden;background:#050505}
-#cv{max-width:100%;max-height:100%;width:auto;height:auto;display:block}
+#cv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
 .flash.on{opacity:.85;transition:none}
 .empty{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:var(--dim)}
@@ -78,6 +87,7 @@ button{cursor:pointer}
 <div class="top">
   <h1>타임스탬프 카메라</h1>
   <span class="chip" id="gps"><i></i><span>위치 확인 전</span></span>
+  <button class="icon" id="full" aria-label="전체 화면" hidden><svg viewBox="0 0 24 24"><path id="fullIco" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <button class="icon" id="reload" aria-label="새로고침"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
   <button class="icon" id="openSet" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
@@ -154,14 +164,23 @@ const video = document.createElement('video');
 video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
 const FONT = '"Noto Sans KR", system-ui, sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
-const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'jibun', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
+const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
 let S = {...DEF};
-try { S = {...DEF, ...JSON.parse(localStorage.getItem('tscam') || '{}')}; } catch (e) {}
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem('tscam') || '{}') || {}; } catch (e) {}
+S = {...DEF, ...saved};
 const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); } catch (e) {} };
+if (!(saved.v >= 2)) { S.afmt = 'both'; S.v = 2; persist(); }
 
 let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
 let geo = null, addrJ = '', addrR = '', lastLookup = null, kgeo = null;
-const addrText = () => S.afmt === 'road' ? (addrR || addrJ) : S.afmt === 'both' ? [addrJ, addrR && addrR !== addrJ ? '(' + addrR + ')' : ''].filter(Boolean).join(' ') : (addrJ || addrR);
+const addrRows = () => {
+  if (S.place.trim()) return [['위치', S.place.trim()]];
+  if (!S.showAddr) return [];
+  if (S.afmt === 'road') return [['도로명', addrR || addrJ]];
+  if (S.afmt === 'jibun') return [['지번', addrJ || addrR]];
+  return [['지번', addrJ], ['도로명', addrR !== addrJ ? addrR : '']];
+};
 const shots = []; let cur = -1, confirmReload = false;
 let downloads = null;
 
@@ -177,6 +196,24 @@ document.querySelectorAll('.seg').forEach(seg => {
 });
 const openSheet = v => { $('sheet').classList.toggle('open', v); $('shade').classList.toggle('show', v); };
 $('openSet').onclick = () => openSheet(true);
+{
+  const de = document.documentElement;
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  if ((de.requestFullscreen || de.webkitRequestFullscreen) && !standalone) $('full').hidden = false;
+  const sync = () => {
+    $('fullIco').setAttribute('d', isFull() ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+    $('full').setAttribute('aria-label', isFull() ? '전체 화면 끄기' : '전체 화면');
+  };
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('webkitfullscreenchange', sync);
+  $('full').onclick = async () => {
+    try {
+      if (isFull()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else await (de.requestFullscreen || de.webkitRequestFullscreen).call(de, {navigationUI: 'hide'});
+    } catch (e) { toast('이 휴대폰에서는 전체 화면을 쓸 수 없어요. 홈 화면에 추가해서 열어 주세요.'); }
+  };
+}
 $('reload').onclick = () => {
   if (shots.length && !confirmReload) { confirmReload = true; toast('저장 안 한 사진이 사라져요. 한 번 더 누르면 새로고침해요.'); setTimeout(() => { confirmReload = false; }, 3000); return; }
   location.reload();
@@ -192,9 +229,9 @@ function stampInfo(d) {
   const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
   const date = S.dfmt === 'ko' ? `${y}년 ${m}월 ${day}일` : S.dfmt === 'dash' ? `${y}-${p2(m)}-${p2(day)}` : `${y}.${p2(m)}.${p2(day)}`;
   const time = `${p2(d.getHours())}:${p2(d.getMinutes())}` + (S.showSec ? `:${p2(d.getSeconds())}` : '');
-  const place = S.place.trim() || (S.showAddr ? addrText() : '');
+  const places = addrRows().filter(r => r[1]);
   const coord = S.showCoord && geo ? `${geo.lat.toFixed(6)}, ${geo.lon.toFixed(6)}` + (geo.acc ? `  ±${Math.round(geo.acc)}m` : '') : '';
-  return {date, time, wd: WD[d.getDay()] + '요일', place, coord, site: S.site.trim(), memo: S.memo.trim(), author: S.author.trim()};
+  return {date, time, wd: WD[d.getDay()] + '요일', places, coord, site: S.site.trim(), memo: S.memo.trim(), author: S.author.trim()};
 }
 function fit(c, text, max) {
   if (c.measureText(text).width <= max) return text;
@@ -207,7 +244,7 @@ function drawStamp(c, W, H, d) {
   const m = 12 * u, maxW = W - 2 * m;
   let bw, bh, paint;
   if (S.style === 'board') {
-    const rows = [['현장명', I.site], ['작업내용', I.memo], ['위치', I.place], ['좌표', I.coord], ['일시', `${I.date} (${I.wd.slice(0,1)}) ${I.time}`], ['작성자', I.author]].filter(r => r[1]);
+    const rows = [['현장명', I.site], ['작업내용', I.memo], ...I.places, ['좌표', I.coord], ['일시', `${I.date} (${I.wd.slice(0,1)}) ${I.time}`], ['작성자', I.author]].filter(r => r[1]);
     const fs = 10 * u, rh = 17 * u, pad = 5 * u, hh = 18 * u;
     c.font = `700 ${fs}px ${FONT}`;
     const lw = Math.max(...rows.map(r => c.measureText(r[0]).width)) + pad * 2;
@@ -235,7 +272,7 @@ function drawStamp(c, W, H, d) {
     const tf = `700 ${30 * u}px ${FONT}`, df = `700 ${11 * u}px ${FONT}`, lf = `500 ${10.5 * u}px ${FONT}`;
     c.font = tf; const tw = c.measureText(I.time).width;
     c.font = df; const dw = Math.max(c.measureText(I.date).width, c.measureText(I.wd).width);
-    const lines = [I.place, I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean);
+    const lines = [...I.places.map(r => r[0] === '위치' ? r[1] : r[0] + ' ' + r[1]), I.coord, I.site, I.memo, I.author && `작성자 ${I.author}`].filter(Boolean);
     c.font = lf;
     const lw = Math.max(0, ...lines.map(l => c.measureText(l).width));
     const r1 = tw + 16 * u + dw, lh = 15 * u, top = 32 * u;

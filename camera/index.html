@@ -46,6 +46,11 @@ button{cursor:pointer}
 .btn.ghost{background:#1f1f1f;color:var(--ink)}
 .grip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:12px 22px 16px;background:var(--grip);flex:none}
 .top{flex:none}
+.zoombar{display:flex;justify-content:center;gap:10px;padding:8px 0 0;background:var(--grip);flex:none}
+.zoombar[hidden]{display:none}
+.zoombar button{min-width:48px;height:36px;padding:0 10px;border-radius:18px;border:0;background:#222;color:#ddd;font-size:14px;font-weight:700}
+.zoombar button[aria-pressed=true]{background:var(--acc);color:#111}
+.view{touch-action:none}
 @media (max-height:640px){.shutter{width:64px;height:64px}.grip{padding:8px 18px 10px}.top{padding:6px 12px}}
 .thumb{width:52px;height:52px;border-radius:10px;border:2px solid #333;background:#1a1a1a center/cover;justify-self:start;position:relative}
 .thumb b{position:absolute;top:-8px;right:-8px;background:var(--acc);color:#111;font-size:12px;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;padding:0 5px}
@@ -82,6 +87,35 @@ button{cursor:pointer}
 .strip button[aria-current=true]{border-color:var(--acc)}
 .toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
+.icon{position:relative}
+.icon b{position:absolute;top:-4px;right:-4px;background:#ff4d4f;color:#fff;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 4px;font-style:normal}
+.icon b:empty{display:none}
+.room{position:fixed;inset:0;background:#0b0b0b;z-index:7;display:none;flex-direction:column}
+.room.show{display:flex}
+.room .rh{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;border-bottom:1px solid var(--line)}
+.room .rh h2{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.code{font:700 14px/1 ui-monospace,monospace;letter-spacing:1px;background:#1f1f1f;color:var(--acc);padding:8px 10px;border-radius:8px;border:0}
+.rbody{flex:1;overflow:auto;padding:12px}
+.rform{max-width:420px;margin:12px auto;display:grid;gap:14px}
+.rform .card{background:#141414;border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px}
+.rform h3{margin:0;font-size:15px}
+.rform input{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid #333;background:#0c0c0c;font-size:16px}
+.rlist{display:flex;flex-wrap:wrap;gap:6px}
+.rlist button{min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid #333;background:#0c0c0c;font-size:14px}
+.feed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.feed button{position:relative;aspect-ratio:3/4;border:0;padding:0;border-radius:6px;overflow:hidden;background:#1a1a1a}
+.feed img{width:100%;height:100%;object-fit:cover;display:block}
+.feed span{position:absolute;left:0;right:0;bottom:0;padding:14px 5px 4px;background:linear-gradient(transparent,rgba(0,0,0,.75));font-size:11px;line-height:1.3;text-align:left;color:#fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.feed .day{grid-column:1/-1;font-size:13px;color:var(--dim);padding:10px 2px 2px}
+.rfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--grip);font-size:14px}
+.rfoot label{display:flex;align-items:center;gap:8px}
+.rfoot input{width:22px;height:22px;accent-color:var(--acc)}
+.rempty{color:var(--dim);text-align:center;padding:40px 16px}
+.rview{position:fixed;inset:0;background:#000;z-index:8;display:none;flex-direction:column}
+.rview.show{display:flex}
+.rview .img{flex:1;display:grid;place-items:center;overflow:hidden;padding:8px;color:var(--dim)}
+.rview img{max-width:100%;max-height:100%;object-fit:contain}
+.rview .info{padding:8px 14px;font-size:14px;color:#ddd;background:var(--grip)}
 @media (prefers-reduced-motion:reduce){.sheet,.flash,.toast{transition:none}}
 </style>
 </head>
@@ -90,6 +124,7 @@ button{cursor:pointer}
   <h1>타임스탬프 카메라</h1>
   <span class="chip" id="gps"><i></i><span>위치 확인 전</span></span>
   <button class="icon" id="full" aria-label="전체 화면" hidden><svg viewBox="0 0 24 24"><path id="fullIco" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="icon" id="openRoom" aria-label="팀 사진방"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg><b id="rbadge"></b></button>
   <button class="icon" id="reload" aria-label="새로고침"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
   <button class="icon" id="openSet" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
@@ -107,6 +142,7 @@ button{cursor:pointer}
 </div>
 <input type="file" id="file" accept="image/*" capture="environment" hidden>
 
+<div class="zoombar" id="zoombar" role="group" aria-label="확대" hidden></div>
 <div class="grip">
   <button class="thumb" id="thumb" aria-label="찍은 사진 보기"><b id="count"></b></button>
   <button class="shutter" id="shutter" aria-label="촬영"><span></span></button>
@@ -128,6 +164,7 @@ button{cursor:pointer}
     <label class="tg">초 단위 시간<input type="checkbox" id="showSec"></label>
     <label class="tg">주소<input type="checkbox" id="showAddr"></label>
     <label class="tg">GPS 좌표<input type="checkbox" id="showCoord"></label>
+    <label class="tg">아파트 단지 안이면 가까운 동<input type="checkbox" id="showApt"></label>
     <label class="tg">GPS로 주소 찾기 (인터넷 사용)<input type="checkbox" id="lookup"></label>
     <div class="fld"><label>주소 형식</label><div class="seg" data-k="afmt"><button data-v="jibun">지번 (구주소)</button><button data-v="road">도로명</button><button data-v="both">둘 다</button></div></div>
     <p class="note">주소 찾기는 좌표를 카카오 지도에 보내 주소로 바꿔요. 끄면 좌표만 써요.</p>
@@ -154,8 +191,31 @@ button{cursor:pointer}
   <div class="strip" id="strip"></div>
   <div class="bar">
     <button class="btn" id="vsave">저장</button>
+    <button class="btn ghost" id="vup" hidden>방에 올리기</button>
     <button class="btn ghost" id="vdel">삭제</button>
     <button class="btn ghost" id="vclose">닫기</button>
+  </div>
+</div>
+<section class="room" id="room" role="dialog" aria-label="팀 사진방">
+  <div class="rh">
+    <button class="icon" id="rclose" aria-label="카메라로 돌아가기"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2 id="rtitle">팀 사진방</h2>
+    <button class="code" id="rcode" hidden title="방 코드 · 눌러서 초대 링크 보내기"></button>
+    <button class="icon" id="rshare" aria-label="초대 링크 보내기" hidden><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.9l7.6-4.4M8.2 13.1l7.6 4.4"/></svg></button>
+  </div>
+  <div class="rbody" id="rbody"></div>
+  <div class="rfoot" id="rfoot" hidden>
+    <label><input type="checkbox" id="autoRoom"> 찍으면 바로 이 방에 올리기</label>
+    <button class="btn ghost" id="rleave">다른 방</button>
+  </div>
+</section>
+<div class="rview" id="rview" role="dialog" aria-label="방 사진 크게 보기">
+  <div class="img" id="rvimg"></div>
+  <div class="info" id="rvinfo"></div>
+  <div class="bar" style="display:flex;gap:8px;justify-content:center;padding:14px;flex-wrap:wrap;background:var(--grip)">
+    <button class="btn" id="rvsave">저장</button>
+    <button class="btn ghost" id="rvdel" hidden>삭제</button>
+    <button class="btn ghost" id="rvclose">닫기</button>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -173,7 +233,7 @@ video.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;opaci
 document.getElementById('view').appendChild(video);
 const FONT = '"Noto Sans KR", system-ui, sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
-const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, lookup:true, afmt:'both', v:2, orient:'auto', ratio:'fill', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
+const DEF = {site:'', memo:'', author:'', place:'', showSec:true, showAddr:true, showCoord:true, showApt:true, lookup:true, afmt:'both', v:2, orient:'auto', ratio:'fill', style:'classic', pos:'bl', size:'1', dfmt:'dot', autoSave:false, quality:'0.92'};
 let S = {...DEF};
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('tscam') || '{}') || {}; } catch (e) {}
@@ -182,20 +242,22 @@ const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); 
 if (!(saved.v >= 2)) { S.afmt = 'both'; S.v = 2; persist(); }
 
 let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
-let geo = null, addrJ = '', addrR = '', lastLookup = null, kgeo = null;
+let geo = null, addrJ = '', addrR = '', aptDong = '', lastLookup = null, kgeo = null, kplaces = null;
 const addrRows = () => {
   if (S.place.trim()) return [['위치', S.place.trim()]];
   if (!S.showAddr) return [];
-  if (S.afmt === 'road') return [['도로명', addrR || addrJ]];
-  if (S.afmt === 'jibun') return [['지번', addrJ || addrR]];
-  return [['지번', addrJ], ['도로명', addrR !== addrJ ? addrR : '']];
+  const apt = S.showApt && aptDong ? [['아파트', aptDong]] : [];
+  if (S.afmt === 'road') return [['도로명', addrR || addrJ], ...apt];
+  if (S.afmt === 'jibun') return [['지번', addrJ || addrR], ...apt];
+  return [['지번', addrJ], ['도로명', addrR !== addrJ ? addrR : ''], ...apt];
 };
 const shots = []; let cur = -1, confirmReload = false, camTry = 0;
+let zoom = 1, zcap = null, ztrack = null, zBusy = false;
 let downloads = null;
 
 /* ---------- settings UI ---------- */
 ['site','memo','author','place'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('input', e => { S[k] = e.target.value; persist(); paintStill(); }); });
-['showSec','showAddr','showCoord','lookup','autoSave'].forEach(k => { $(k).checked = !!S[k]; $(k).addEventListener('change', e => { S[k] = e.target.checked; persist(); if (k === 'lookup') reverse(true); paintStill(); }); });
+['showSec','showAddr','showCoord','showApt','lookup','autoSave'].forEach(k => { $(k).checked = !!S[k]; $(k).addEventListener('change', e => { S[k] = e.target.checked; persist(); if (k === 'lookup') reverse(true); paintStill(); }); });
 ['dfmt','quality'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('change', e => { S[k] = e.target.value; persist(); paintStill(); }); });
 document.querySelectorAll('.seg').forEach(seg => {
   const k = seg.dataset.k;
@@ -378,13 +440,21 @@ function drawSrc(c, W, H, src, mirror, cr) {
   c.restore();
 }
 // "꽉 채우기": cut the camera picture to the shape of the screen area, so preview and photo match and fill it
+// returns [sx, sy, sw, sh, outW, outH]: the part of the camera picture to use, and the size to draw it at
 function cropFor(vw, vh) {
   const v = $('view'), want = v.clientWidth / Math.max(1, v.clientHeight);
-  if (S.ratio !== 'fill' || !isFinite(want) || want <= 0) return [0, 0, vw, vh];
-  const have = vw / vh;
-  if (Math.abs(have - want) / want < 0.02) return [0, 0, vw, vh];
-  if (have > want) { const sw = Math.round(vh * want); return [Math.round((vw - sw) / 2), 0, sw, vh]; }
-  const sh = Math.round(vw / want); return [0, Math.round((vh - sh) / 2), vw, sh];
+  let r = [0, 0, vw, vh];
+  if (S.ratio === 'fill' && isFinite(want) && want > 0) {
+    const have = vw / vh;
+    if (Math.abs(have - want) / want >= 0.02) {
+      if (have > want) { const sw = Math.round(vh * want); r = [Math.round((vw - sw) / 2), 0, sw, vh]; }
+      else { const sh = Math.round(vw / want); r = [0, Math.round((vh - sh) / 2), vw, sh]; }
+    }
+  }
+  // digital zoom (phones whose camera zoom the browser cannot reach): use the middle part, drawn at full size
+  const dz = zcap ? 1 : zoom, oW = r[2], oH = r[3];
+  if (dz > 1) { const w = r[2] / dz, h = r[3] / dz; r = [r[0] + (r[2] - w) / 2, r[1] + (r[3] - h) / 2, w, h]; }
+  return [r[0], r[1], r[2], r[3], oW, oH];
 }
 // preview: picture as the camera sees it, stamp turned to read upright in the hand
 function preview(c, W, H, src, d, mirror, r, cr) {
@@ -403,7 +473,7 @@ function render(src, W, H, d, mirror, r, cr) {
 }
 function loop() {
   if (live && video.readyState >= 2) {
-    const cr = cropFor(video.videoWidth, video.videoHeight), W = cr[2], H = cr[3];
+    const cr = cropFor(video.videoWidth, video.videoHeight), W = cr[4], H = cr[5];
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     preview(ctx, W, H, video, new Date(), facing === 'user', turn(true), cr);
   }
@@ -430,7 +500,7 @@ async function startCam() {
   try {
     try {
       const tall = innerHeight >= innerWidth;
-      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: tall ? 1080 : 1920}, height: {ideal: tall ? 1920 : 1080}}, audio: false});
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: tall ? 1080 : 1920}, height: {ideal: tall ? 1920 : 1080}, zoom: true}, audio: false});
     } catch (e1) {
       if (e1 && e1.name === 'NotAllowedError') throw e1;
       stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing}, audio: false});
@@ -438,6 +508,7 @@ async function startCam() {
     video.srcObject = stream;
     try { await video.play(); } catch (e2) {}
     live = true; still = null; $('empty').classList.remove('show');
+    setupZoom();
     const tries = ++camTry;
     setTimeout(() => {
       if (tries !== camTry || !live || video.readyState >= 2) return;
@@ -452,6 +523,54 @@ async function startCam() {
       ? '카메라 권한이 거부됐어요. 브라우저 주소창의 권한 설정에서 카메라를 허용하거나, 아래 버튼으로 사진을 찍어 주세요.'
       : '실시간 카메라를 켤 수 없어요. 아래 버튼으로 사진을 찍거나 불러오면 정보를 새겨 드려요.');
   }
+}
+/* ---------- zoom: the phone's own camera zoom when the browser offers it, otherwise digital ---------- */
+const zMin = () => zcap ? zcap.min : 1, zMax = () => zcap ? Math.min(zcap.max, 10) : 4;
+function zoomStops() {
+  const s = [];
+  if (zMin() < 0.95) s.push(Math.round(zMin() * 10) / 10);
+  [1, 2, 3, 5].forEach(v => { if (v <= zMax() + 0.01) s.push(v); });
+  return s;
+}
+function drawZoomBar() {
+  const bar = $('zoombar');
+  bar.hidden = !live;
+  bar.innerHTML = zoomStops().map(v => `<button data-z="${v}" aria-pressed="${Math.abs(v - zoom) < 0.05}">${v}×</button>`).join('');
+}
+function setZoom(z) {
+  z = Math.min(zMax(), Math.max(zMin(), z));
+  if (zcap && zcap.step) z = Math.round(z / zcap.step) * zcap.step;
+  zoom = z;
+  if (zcap && ztrack && !zBusy) {
+    zBusy = true;
+    requestAnimationFrame(() => {
+      const want = zoom;
+      ztrack.applyConstraints({advanced: [{zoom: want}]}).catch(() => {}).finally(() => { zBusy = false; if (zoom !== want) setZoom(zoom); });
+    });
+  }
+  drawZoomBar();
+}
+function setupZoom() {
+  ztrack = stream && stream.getVideoTracks()[0] || null;
+  let caps = {};
+  try { caps = ztrack && ztrack.getCapabilities ? ztrack.getCapabilities() : {}; } catch (e) {}
+  zcap = caps.zoom && caps.zoom.max > caps.zoom.min ? caps.zoom : null;
+  setZoom(1);
+}
+$('zoombar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setZoom(Number(b.dataset.z)); toast(zoom.toFixed(1) + '×'); } });
+{
+  // two-finger pinch on the picture
+  const pts = new Map(); let d0 = 0, z0 = 1;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const view = $('view');
+  view.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2) { d0 = dist(); z0 = zoom; } });
+  view.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pts.size === 2 && d0 > 0 && live) setZoom(z0 * dist() / d0);
+  });
+  const end = e => { if (pts.delete(e.pointerId) && pts.size < 2 && d0 > 0) { d0 = 0; toast(zoom.toFixed(1) + '×'); } };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => view.addEventListener(t, end));
 }
 $('retryCam').onclick = startCam;
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
@@ -471,6 +590,21 @@ $('file').addEventListener('change', e => {
 
 /* ---------- location ---------- */
 function setGps(state, text) { const g = $('gps'); g.className = 'chip ' + state; g.lastElementChild.textContent = text; }
+function metersTo(lat, lon) {
+  const k = Math.PI / 180, dy = (lat - geo.lat) * 111320, dx = (lon - geo.lon) * 111320 * Math.cos(geo.lat * k);
+  return Math.hypot(dx, dy);
+}
+// inside an apartment complex the 지번 covers the whole complex: name the nearest building (동) as well
+function findAptDong() {
+  if (!kplaces || !geo) return;
+  const at = {lat: geo.lat, lon: geo.lon};
+  kplaces.keywordSearch('아파트 동', (res, st) => {
+    if (geo.lat !== at.lat || geo.lon !== at.lon) return;
+    const hit = st === kakao.maps.services.Status.OK && res.find(p => /아파트 동$/.test(p.category_name) && Number(p.distance) <= 80);
+    const next = hit ? hit.place_name : '';
+    if (next !== aptDong) { aptDong = next; paintStill(); }
+  }, {location: new kakao.maps.LatLng(at.lat, at.lon), radius: 120, sort: kakao.maps.services.SortBy.DISTANCE});
+}
 async function reverse(force) {
   if (!geo || !S.lookup) return;
   if (!force && lastLookup && Math.abs(lastLookup.lat - geo.lat) < 0.0003 && Math.abs(lastLookup.lon - geo.lon) < 0.0003) return;
@@ -488,10 +622,13 @@ async function reverse(force) {
         kgeo.addressSearch(j, (res2, st2) => {
           if (st2 !== kakao.maps.services.Status.OK || !res2.length || addrJ !== j) return;
           const ra = res2[0].road_address;
-          if (ra) { addrR = ra.address_name + (ra.building_name ? ' ' + ra.building_name : ''); paintStill(); }
+          // skip answers that are underground (a subway station) or far from where the photo is taken
+          if (!ra || / 지하 /.test(ra.address_name) || metersTo(Number(res2[0].y), Number(res2[0].x)) > 700) return;
+          addrR = ra.address_name + (ra.building_name ? ' ' + ra.building_name : ''); paintStill();
         });
       }
     });
+    findAptDong();
     return;
   }
   try {
@@ -505,7 +642,7 @@ async function reverse(force) {
 function initKakao() {
   if (window.__kakaoFail || typeof kakao === 'undefined' || !kakao.maps) return;
   kakao.maps.load(() => {
-    try { kgeo = new kakao.maps.services.Geocoder(); reverse(true); } catch (e) { kgeo = null; }
+    try { kgeo = new kakao.maps.services.Geocoder(); try { kplaces = new kakao.maps.services.Places(); } catch (e2) {} reverse(true); } catch (e) { kgeo = null; }
   });
 }
 function startGeo() {
@@ -524,14 +661,16 @@ function capture() {
   const d = live ? new Date() : stillTime;
   const src = live ? video : still;
   const cr = live ? cropFor(video.videoWidth, video.videoHeight) : null;
-  const W = live ? cr[2] : still.naturalWidth, H = live ? cr[3] : still.naturalHeight;
+  const W = live ? cr[4] : still.naturalWidth, H = live ? cr[5] : still.naturalHeight;
   const off = render(src, W, H, d, live && facing === 'user', turn(live), cr);
   const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
   off.toBlob(b => {
     if (!b) { toast('사진을 만들지 못했어요.'); return; }
-    shots.push({blob: b, url: URL.createObjectURL(b), name: fname(d)});
+    const I = stampInfo(d);
+    shots.push({blob: b, url: URL.createObjectURL(b), name: fname(d), t: d.getTime(), addr: I.places.map(r => r[1]).join(' · '), memo: [I.site, I.memo].filter(Boolean).join(' · ')});
     updThumb();
     if (S.autoSave) save(shots.length - 1);
+    if (room.code && room.auto) upShot(shots[shots.length - 1]);
   }, 'image/jpeg', Number(S.quality));
 }
 function updThumb() {
@@ -554,6 +693,9 @@ function openViewer(i) {
   if (!shots.length) { toast('아직 찍은 사진이 없어요.'); return; }
   cur = Math.max(0, Math.min(i, shots.length - 1));
   $('vimg').src = shots[cur].url;
+  $('vup').hidden = !room.code;
+  $('vup').textContent = shots[cur].up === room.code ? '방에 올렸어요' : '방에 올리기';
+  $('vup').disabled = shots[cur].up === room.code;
   $('strip').innerHTML = shots.map((s, k) => `<button data-i="${k}" aria-label="사진 ${k + 1}" aria-current="${k === cur}" style="background-image:url('${s.url}')"></button>`).join('');
   $('viewer').classList.add('show');
   const on = $('strip').querySelector('[aria-current=true]'); if (on) on.scrollIntoView({inline: 'center', block: 'nearest'});
@@ -574,6 +716,207 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { $('viewer').classList.remove('show'); openSheet(false); }
   if ($('viewer').classList.contains('show')) { if (e.key === 'ArrowLeft') openViewer(cur - 1); if (e.key === 'ArrowRight') openViewer(cur + 1); }
 });
+
+/* ---------- team photo rooms (shared through the minwon Firebase database, path camera/rooms) ---------- */
+const FB_CONFIG = {
+  apiKey: 'AIzaSyCrJaARREMDXFfhicjUwWFyqkyTbVMRsYk',
+  authDomain: 'minwon-c29c2.firebaseapp.com',
+  databaseURL: 'https://minwon-c29c2-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'minwon-c29c2',
+  appId: '1:410383379202:web:b5dd661f83df18530ff01b'
+};
+const KEEP_DAYS = 30;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const okImg = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s);
+const RS = (() => { try { return JSON.parse(localStorage.getItem('tscam_rooms') || '{}') || {}; } catch (e) { return {}; } })();
+const room = {code: RS.cur || '', name: '', auto: RS.auto !== false, list: RS.list || [], items: new Map(), ref: null, seen: RS.seen || {}};
+const saveRS = () => { try { localStorage.setItem('tscam_rooms', JSON.stringify({cur: room.code, auto: room.auto, list: room.list, seen: room.seen})); } catch (e) {} };
+let fdb = null;
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+async function db() {
+  if (fdb) return fdb;
+  if (!window.firebase || !firebase.database) {
+    if (!window.firebase) await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
+    await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js');
+  }
+  const app = (firebase.apps || []).find(a => a.name === 'tscam') || firebase.initializeApp(FB_CONFIG, 'tscam');
+  fdb = app.database();
+  return fdb;
+}
+const roomPath = (c, p) => `camera/rooms/${c}` + (p ? '/' + p : '');
+function fbError(e) {
+  const m = String(e && (e.code || e.message) || e);
+  if (/permission/i.test(m)) return '방 저장 공간이 아직 열리지 않았어요. 관리자(본에코)가 저장 위치를 열어야 써요.';
+  return '연결이 안 돼요. 인터넷을 확인해 주세요.';
+}
+function myName() { return S.author.trim(); }
+function newCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
+const fmtT = t => { const d = new Date(t); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const fmtDay = t => { const d = new Date(t); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} (${WD[d.getDay()]})`; };
+
+// resize a photo for the room: full view (long side 1600) and a small preview (long side 360)
+async function shrink(blob, side, q) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return {data: c.toDataURL('image/jpeg', q), w: c.width, h: c.height};
+  } finally { URL.revokeObjectURL(url); }
+}
+async function upShot(s) {
+  if (!room.code || !s || s.up === room.code || s.upping) return;
+  if (!myName()) { toast('방에 올리려면 설정에서 작성자 이름을 먼저 적어 주세요.'); return; }
+  s.upping = true;
+  try {
+    const d = await db();
+    const [full, small] = await Promise.all([shrink(s.blob, 1600, 0.8), shrink(s.blob, 360, 0.6)]);
+    const id = d.ref(roomPath(room.code, 'list')).push().key;
+    await d.ref(roomPath(room.code)).update({
+      ['list/' + id]: {t: s.t || Date.now(), up: Date.now(), by: myName(), addr: s.addr || '', memo: s.memo || '', w: full.w, h: full.h, thumb: small.data},
+      ['img/' + id]: full.data
+    });
+    s.up = room.code;
+    toast('방에 올렸어요.');
+    if ($('viewer').classList.contains('show') && shots[cur] === s) openViewer(cur);
+  } catch (e) { toast(fbError(e)); }
+  finally { s.upping = false; }
+}
+$('vup').onclick = () => upShot(shots[cur]);
+
+function drawRoom() {
+  const inRoom = !!room.code;
+  $('rtitle').textContent = inRoom ? (room.name || '팀 사진방') : '팀 사진방';
+  $('rcode').hidden = $('rshare').hidden = $('rfoot').hidden = !inRoom;
+  $('rcode').textContent = room.code;
+  $('autoRoom').checked = room.auto;
+  if (!inRoom) {
+    const others = room.list.filter(r => r.code);
+    $('rbody').innerHTML = `<div class="rform">
+      <div class="card"><h3>내 이름</h3><input id="rme" type="text" placeholder="예: 홍길동" value="${esc(myName())}"><p class="note" style="margin:0">사진에 누가 올렸는지 같이 나와요.</p></div>
+      <div class="card"><h3>방 들어가기</h3><input id="rjoin" type="text" placeholder="방 코드 6자리" maxlength="6" autocapitalize="characters" style="text-transform:uppercase"><button class="btn" id="rjoinBtn">들어가기</button>
+        ${others.length ? `<div class="rlist">${others.map(r => `<button data-code="${esc(r.code)}">${esc(r.name)} · ${esc(r.code)}</button>`).join('')}</div>` : ''}</div>
+      <div class="card"><h3>새 방 만들기</h3><input id="rname" type="text" placeholder="예: 잠실 수거팀"><button class="btn ghost" id="rmakeBtn">방 만들기</button>
+        <p class="note" style="margin:0">방을 만들면 코드가 생겨요. 코드나 초대 링크를 팀원에게 보내 주세요. 사진은 ${KEEP_DAYS}일 뒤 자동으로 지워져요.</p></div>
+    </div>`;
+    return;
+  }
+  const arr = [...room.items.entries()].sort((a, b) => b[1].t - a[1].t);
+  if (!arr.length) { $('rbody').innerHTML = `<p class="rempty">아직 올라온 사진이 없어요.<br>카메라로 찍으면 이 방에 올라가요.</p>`; return; }
+  let html = '<div class="feed">', day = '';
+  arr.forEach(([id, v]) => {
+    const dd = fmtDay(v.t);
+    if (dd !== day) { day = dd; html += `<div class="day">${esc(dd)}</div>`; }
+    html += `<button data-id="${esc(id)}" aria-label="${esc(v.by)} ${esc(fmtT(v.t))} 사진">${okImg(v.thumb) ? `<img src="${v.thumb}" alt="">` : ''}<span>${esc(v.by)} · ${esc(fmtT(v.t))}<br>${esc(String(v.addr || '').split(' · ')[0].replace(/^서울(특별시)? /, ''))}</span></button>`;
+  });
+  $('rbody').innerHTML = html + '</div>';
+}
+function setBadge() {
+  const seen = room.seen[room.code] || 0;
+  let n = 0; room.items.forEach(v => { if ((v.up || v.t) > seen && v.by !== myName()) n++; });
+  $('rbadge').textContent = !$('room').classList.contains('show') && n ? String(Math.min(n, 99)) : '';
+}
+function markSeen() { if (room.code) { room.seen[room.code] = Date.now(); saveRS(); } setBadge(); }
+async function enterRoom(code, quiet) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 6) { toast('방 코드 6자리를 확인해 주세요.'); return false; }
+  try {
+    const d = await db();
+    const info = (await d.ref(roomPath(code, 'info')).once('value')).val();
+    if (!info) { toast('없는 방 코드예요.'); return false; }
+    if (room.ref) room.ref.off();
+    room.code = code; room.name = String(info.name || ''); room.items = new Map();
+    room.list = [{code, name: room.name}, ...room.list.filter(r => r.code !== code)].slice(0, 8);
+    saveRS();
+    room.ref = d.ref(roomPath(code, 'list')).orderByChild('t').limitToLast(150);
+    room.ref.on('child_added', s => { room.items.set(s.key, s.val() || {}); if ($('room').classList.contains('show')) drawRoom(); setBadge(); });
+    room.ref.on('child_removed', s => { room.items.delete(s.key); if ($('room').classList.contains('show')) drawRoom(); setBadge(); });
+    cleanOld(d, code);
+    drawRoom();
+    if (!quiet) toast(`"${room.name}" 방에 들어왔어요.`);
+    return true;
+  } catch (e) { if (!quiet) toast(fbError(e)); return false; }
+}
+// photos older than KEEP_DAYS are removed so the free storage does not fill up
+async function cleanOld(d, code) {
+  try {
+    const old = await d.ref(roomPath(code, 'list')).orderByChild('t').endAt(Date.now() - KEEP_DAYS * 864e5).once('value');
+    const up = {};
+    old.forEach(s => { up['list/' + s.key] = null; up['img/' + s.key] = null; });
+    if (Object.keys(up).length) await d.ref(roomPath(code)).update(up);
+  } catch (e) {}
+}
+async function makeRoom(name) {
+  name = String(name || '').trim();
+  if (!name) { toast('방 이름을 적어 주세요.'); return; }
+  try {
+    const d = await db();
+    let code = newCode();
+    for (let i = 0; i < 4 && (await d.ref(roomPath(code, 'info')).once('value')).exists(); i++) code = newCode();
+    await d.ref(roomPath(code, 'info')).set({name, by: myName(), made: Date.now()});
+    if (await enterRoom(code, true)) toast(`방을 만들었어요. 코드 ${code}`);
+  } catch (e) { toast(fbError(e)); }
+}
+function leaveRoom() {
+  if (room.ref) room.ref.off();
+  room.code = ''; room.name = ''; room.ref = null; room.items = new Map();
+  saveRS(); drawRoom(); setBadge();
+}
+async function shareRoom() {
+  const url = location.origin + location.pathname + '?room=' + room.code;
+  const text = `타임스탬프 카메라 "${room.name}" 방에 들어와 주세요. 방 코드: ${room.code}`;
+  try { if (navigator.share) { await navigator.share({title: '팀 사진방', text, url}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + '\n' + url); toast('초대 링크를 복사했어요. 카톡에 붙여 넣어 보내 주세요.'); }
+  catch (e) { toast('방 코드: ' + room.code); }
+}
+async function openRoomPhoto(id) {
+  const v = room.items.get(id); if (!v) return;
+  $('rvimg').innerHTML = okImg(v.thumb) ? `<img src="${v.thumb}" alt="방 사진">` : '불러오는 중…';
+  $('rvinfo').innerHTML = `<b>${esc(v.by)}</b> · ${esc(fmtDay(v.t))} ${esc(fmtT(v.t))}<br>${esc(v.addr)}${v.memo ? '<br>' + esc(v.memo) : ''}`;
+  $('rvdel').hidden = v.by !== myName();
+  $('rview').classList.add('show');
+  $('rview').dataset.id = id;
+  try {
+    const full = (await (await db()).ref(roomPath(room.code, 'img/' + id)).once('value')).val();
+    if ($('rview').dataset.id === id && okImg(full)) $('rvimg').innerHTML = `<img src="${full}" alt="방 사진">`;
+  } catch (e) { toast(fbError(e)); }
+}
+$('rbody').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.id) return openRoomPhoto(b.dataset.id);
+  if (b.dataset.code) return enterRoom(b.dataset.code);
+  if (b.id === 'rjoinBtn') return enterRoom($('rjoin').value);
+  if (b.id === 'rmakeBtn') return makeRoom($('rname').value);
+});
+$('rbody').addEventListener('input', e => { if (e.target.id === 'rme') { S.author = e.target.value; $('author').value = S.author; persist(); paintStill(); } });
+$('openRoom').onclick = () => { $('room').classList.add('show'); drawRoom(); markSeen(); };
+$('rclose').onclick = () => { $('room').classList.remove('show'); markSeen(); };
+$('rcode').onclick = shareRoom;
+$('rshare').onclick = shareRoom;
+$('rleave').onclick = leaveRoom;
+$('autoRoom').onchange = e => { room.auto = e.target.checked; saveRS(); };
+$('rvclose').onclick = () => { $('rview').classList.remove('show'); $('rview').dataset.id = ''; };
+$('rvsave').onclick = () => {
+  const img = $('rvimg').querySelector('img'); const v = room.items.get($('rview').dataset.id);
+  if (!img || !v) return;
+  const a = document.createElement('a'); a.href = img.src; a.download = fname(new Date(v.t)).replace('TS_', 'TS_' + room.code + '_');
+  document.body.appendChild(a); a.click(); a.remove(); toast('저장했어요.');
+};
+{
+  let armed = 0;
+  $('rvdel').onclick = async () => {
+    const id = $('rview').dataset.id; if (!id) return;
+    if (Date.now() - armed > 3000) { armed = Date.now(); toast('한 번 더 누르면 방에서 지워져요.'); return; }
+    try { await (await db()).ref(roomPath(room.code)).update({['list/' + id]: null, ['img/' + id]: null}); $('rview').classList.remove('show'); toast('지웠어요.'); }
+    catch (e) { toast(fbError(e)); }
+  };
+}
+{
+  const q = new URLSearchParams(location.search).get('room');
+  if (q) { history.replaceState(null, '', location.pathname); enterRoom(q).then(ok => { if (ok) { $('room').classList.add('show'); drawRoom(); markSeen(); } }); }
+  else if (room.code) enterRoom(room.code, true);
+}
 
 /* ---------- start ---------- */
 initKakao();

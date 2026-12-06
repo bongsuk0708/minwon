@@ -157,7 +157,7 @@ body.field #instBar{max-width:640px;margin:0 auto}
 <script src="data2026.js"></script>
 <script>
 'use strict';
-const VER='v23';
+const VER='v24';
 const DB='https://minwon-c29c2-default-rtdb.asia-southeast1.firebasedatabase.app';
 const ROOT='risk';
 const A=window.RISK2026;
@@ -265,8 +265,28 @@ function compress(file,max=1280,q=0.7){return new Promise((res,rej)=>{const fr=n
 const TOUCH=/[?&]bogo\b/.test(location.search)||matchMedia('(pointer:coarse)').matches||/Android|iPhone|iPad|iPod|Mobile|SamsungBrowser/i.test(navigator.userAgent); // 현장 보고 앱은 늘 사진 찍기 버튼
 function upBtns(accept,phoneLabel,pcLabel){const st='display:flex;align-items:center;justify-content:center;gap:6px;border-style:dashed';
   const b=(cap,txt,cls)=>`<label class="btn ${cls}" style="${st}"><input type="file" accept="${cap?'image/*':accept}" ${cap?'capture="environment"':'multiple'} hidden>${txt}</label>`;
-  return TOUCH?`<div class="grid2" style="margin-top:8px">${b(1,'📷 사진 찍기','')}${b(0,'🖼 '+phoneLabel,'')}</div>`:`<div style="margin-top:8px">${b(0,'📁 '+pcLabel,'block')}</div>`}
-const onFiles=(holder,fn)=>holder.querySelectorAll('input[type=file]').forEach(i=>i.onchange=fn);
+  return TOUCH?`<div class="grid2" style="margin-top:8px">${b(1,'📷 사진 찍기','')}${b(0,'🖼 '+phoneLabel,'')}</div><button type="button" class="btn block" data-tscam style="${st};margin-top:8px">🕒 타임스탬프로 찍기 <small class="muted">(날짜·시간·주소 새김)</small></button>`:`<div style="margin-top:8px">${b(0,'📁 '+pcLabel,'block')}</div>`}
+const onFiles=(holder,fn)=>{holder.querySelectorAll('input[type=file]').forEach(i=>i.onchange=fn);
+  holder.querySelectorAll('[data-tscam]').forEach(b=>b.onclick=()=>openTsCam(files=>fn({target:{files}})))};
+// 🕒 타임스탬프 카메라(../camera/)를 앱 안 창으로 열고, 찍은 사진을 돌려받기
+// 카메라 쪽 약속: ?embed=risk 로 열리면 준비되면 {type:'tscam-ready'}, 찍을 때마다 {type:'tscam-photo',dataUrl,name}, 다 찍으면 {type:'tscam-done'} 을 parent.postMessage
+function openTsCam(cb){
+  const got=[];let ready=false;
+  const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column';
+  ov.innerHTML=`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1B2430;color:#fff"><b style="flex:1">🕒 타임스탬프 카메라</b><span id="tsn" style="font-size:13px">0장</span><button type="button" class="btn sm" id="tsx" style="background:#F2A33A;color:#1B2430;border:0">✔ 다 찍었어요</button></div>
+    <div id="tsw" style="display:none;background:#FDEBC8;color:#5C3800;padding:8px 10px;font-size:13px;line-height:1.5">카메라 앱이 아직 위험성평가와 연결되지 않았습니다. 찍은 사진은 폰에 저장되니, 닫은 뒤 <b>🖼 사진 고르기</b>로 올려 주세요.</div>
+    <iframe src="../camera/?embed=risk" allow="camera; geolocation; fullscreen" style="flex:1;border:0;width:100%;background:#000"></iframe>`;
+  document.body.appendChild(ov);
+  const toFile=(d,n)=>{const [h,b64]=d.split(',');const mime=(h.match(/:(.*?);/)||[])[1]||'image/jpeg';const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new File([u],n||('TS_'+Date.now()+'.jpg'),{type:mime})};
+  const close=()=>{removeEventListener('message',on);clearTimeout(tm);ov.remove();if(got.length){cb(got);toast('타임스탬프 사진 '+got.length+'장을 넣었습니다')}};
+  const on=e=>{if(e.origin!==location.origin||!e.data||typeof e.data!=='object')return;const d=e.data;
+    if(d.type==='tscam-ready'){ready=true;ov.querySelector('#tsw').style.display='none'}
+    else if(d.type==='tscam-photo'&&typeof d.dataUrl==='string'&&d.dataUrl.startsWith('data:image/')){ready=true;try{got.push(toFile(d.dataUrl,d.name));ov.querySelector('#tsn').textContent=got.length+'장'}catch(_){}}
+    else if(d.type==='tscam-done')close()};
+  addEventListener('message',on);
+  const tm=setTimeout(()=>{if(!ready)ov.querySelector('#tsw').style.display='block'},6000);
+  ov.querySelector('#tsx').onclick=close;
+}
 // photo picker bound to an array
 function photoPicker(holder,arr){
   const draw=()=>{holder.innerHTML=`<div class="thumbs">${arr.map((d,k)=>`<div class="ph"><img src="${d}" alt=""><span class="x" data-rm="${k}">×</span></div>`).join('')}</div>${upBtns('image/*','사진 고르기','사진 파일 고르기')}`;

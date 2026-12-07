@@ -243,7 +243,7 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v66</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v67</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
   <button class="chip" id="bReload">새로고침</button>
@@ -783,7 +783,9 @@ function plausibleDate(cands, savedAt){
   const day = new Date(savedAt).setHours(0,0,0,0);
   const ok = cands
     .map(d=>({d, gap:(day - new Date(d+'T00:00:00').getTime())/86400000}))
-    .filter(x=> x.gap >= -1 && x.gap <= 15)      // 올린 날 기준 하루 뒤 ~ 보름 전
+    // 올린 날 ~ 보름 전만 받습니다. 전표는 찍어 올리기 전에 뽑힌 것이라 올린 날보다 뒤일 수 없습니다
+    // — 그런 날짜는 숫자를 잘못 읽은 것입니다 (12/7: 7201호 12/6 전표의 '6'을 '8'로 읽어 12/08로 경고).
+    .filter(x=> x.gap >= 0 && x.gap <= 15)
     .sort((a,b)=>Math.abs(a.gap)-Math.abs(b.gap));
   return ok.length ? ok[0].d : '';
 }

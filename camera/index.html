@@ -243,14 +243,19 @@ const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); 
 if (!(saved.v >= 2)) { S.afmt = 'both'; S.v = 2; persist(); }
 
 let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
-let geo = null, addrJ = '', addrR = '', aptDong = '', lastLookup = null, kgeo = null, kplaces = null;
+let geo = null, addrJ = '', addrR = '', aptDong = '', aptLot = '', addrNear = false, lastLookup = null, kgeo = null, kplaces = null;
+// "잠실동 320-1" → "잠실동 320": the building's main lot number, to tell whether a 동 belongs to the lot GPS is on
+const lotOf = s => String(s || '').trim().replace(/(\d+)-\d+$/, '$1');
 const addrRows = () => {
   if (S.place.trim()) return [['위치', S.place.trim()]];
   if (!S.showAddr) return [];
-  const apt = S.showApt && aptDong ? [['아파트', aptDong]] : [];
-  if (S.afmt === 'road') return [['도로명', addrR || addrJ], ...apt];
-  if (S.afmt === 'jibun') return [['지번', addrJ || addrR], ...apt];
-  return [['지번', addrJ], ['도로명', addrR !== addrJ ? addrR : ''], ...apt];
+  // only name the 동 when it stands on the same lot as the 지번 — otherwise GPS is beside the complex, not in it
+  const apt = S.showApt && aptDong && addrJ && lotOf(aptLot) === lotOf(addrJ) ? [['아파트', aptDong]] : [];
+  // GPS on a road or empty lot (no building there): say "부근", the photo was taken somewhere next to it
+  const J = addrJ ? addrJ + (addrNear ? ' 부근' : '') : '';
+  if (S.afmt === 'road') return [['도로명', addrR || J], ...apt];
+  if (S.afmt === 'jibun') return [['지번', J || addrR], ...apt];
+  return [['지번', J], ['도로명', addrR !== addrJ ? addrR : ''], ...apt];
 };
 const shots = []; let cur = -1, confirmReload = false, camTry = 0;
 let zoom = 1, zcap = null, ztrack = null, zBusy = false;
@@ -258,7 +263,7 @@ let downloads = null;
 
 /* ---------- settings UI ---------- */
 ['site','memo','author','place'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('input', e => { S[k] = e.target.value; persist(); paintStill(); }); });
-['showSec','showAddr','showCoord','showApt','lookup','autoSave'].forEach(k => { $(k).checked = !!S[k]; $(k).addEventListener('change', e => { S[k] = e.target.checked; persist(); if (k === 'lookup') reverse(true); paintStill(); }); });
+['showSec','showAddr','showCoord','showApt','lookup','autoSave'].forEach(k => { $(k).checked = !!S[k]; $(k).addEventListener('change', e => { S[k] = e.target.checked; persist(); if (k === 'lookup') reverse(true); if (k === 'showApt') findAptDong(true); paintStill(); }); });
 ['dfmt','quality'].forEach(k => { $(k).value = S[k]; $(k).addEventListener('change', e => { S[k] = e.target.value; persist(); paintStill(); }); });
 document.querySelectorAll('.seg').forEach(seg => {
   const k = seg.dataset.k;
@@ -500,16 +505,23 @@ async function startCam() {
   }
   try {
     try {
+      // ask for 3:4 (the camera sensor's own shape) rather than 9:16: 9:16 cuts the sensor's sides, so 3:4 sees wider
       const tall = innerHeight >= innerWidth;
-      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: tall ? 1080 : 1920}, height: {ideal: tall ? 1920 : 1080}, zoom: true}, audio: false});
+      const v = {width: {ideal: tall ? 1440 : 1920}, height: {ideal: tall ? 1920 : 1440}, zoom: true};
+      const lens = facing === 'environment' && lensIdx > 0 && backCams[lensIdx];
+      if (lens) v.deviceId = {exact: lens.deviceId}; else v.facingMode = facing;
+      curLens = lens ? lensIdx : 0;
+      stream = await navigator.mediaDevices.getUserMedia({video: v, audio: false});
     } catch (e1) {
       if (e1 && e1.name === 'NotAllowedError') throw e1;
+      lensIdx = 0; curLens = 0;
       stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing}, audio: false});
     }
     video.srcObject = stream;
     try { await video.play(); } catch (e2) {}
     live = true; still = null; $('empty').classList.remove('show');
     setupZoom();
+    if (!backCams.length) listBackCams();
     const tries = ++camTry;
     setTimeout(() => {
       if (tries !== camTry || !live || video.readyState >= 2) return;
@@ -525,6 +537,21 @@ async function startCam() {
       : '실시간 카메라를 켤 수 없어요. 아래 버튼으로 사진을 찍거나 불러오면 정보를 새겨 드려요.');
   }
 }
+/* ---------- back lenses: phones that let the browser use more than one back camera (often a wide one) ---------- */
+let backCams = [], lensIdx = 0, curLens = 0;
+try { lensIdx = Number(localStorage.getItem('tscam_lens')) || 0; } catch (e) {}
+async function listBackCams() {
+  try {
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    backCams = ds.filter(d => d.kind === 'videoinput' && /back|rear|environment|후면/i.test(d.label));
+  } catch (e) { backCams = []; }
+  if (lensIdx >= backCams.length) lensIdx = 0;
+  // camera names are only known after the first start: switch now to the lens chosen last time
+  if (lensOn() && live && lensIdx !== curLens) { startCam(); return; }
+  drawZoomBar();
+}
+const lensOn = () => facing === 'environment' && backCams.length > 1;
+
 /* ---------- zoom: the phone's own camera zoom when the browser offers it, otherwise digital ---------- */
 const zMin = () => zcap ? zcap.min : 1, zMax = () => zcap ? Math.min(zcap.max, 10) : 4;
 function zoomStops() {
@@ -536,7 +563,8 @@ function zoomStops() {
 function drawZoomBar() {
   const bar = $('zoombar');
   bar.hidden = !live;
-  bar.innerHTML = zoomStops().map(v => `<button data-z="${v}" aria-pressed="${Math.abs(v - zoom) < 0.05}">${v}×</button>`).join('');
+  bar.innerHTML = (lensOn() ? `<button data-lens aria-label="뒤 카메라 렌즈 바꾸기">렌즈 ${lensIdx + 1}/${backCams.length}</button>` : '')
+    + zoomStops().map(v => `<button data-z="${v}" aria-pressed="${Math.abs(v - zoom) < 0.05}">${v}×</button>`).join('');
 }
 function setZoom(z) {
   z = Math.min(zMax(), Math.max(zMin(), z));
@@ -558,7 +586,16 @@ function setupZoom() {
   zcap = caps.zoom && caps.zoom.max > caps.zoom.min ? caps.zoom : null;
   setZoom(1);
 }
-$('zoombar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setZoom(Number(b.dataset.z)); toast(zoom.toFixed(1) + '×'); } });
+$('zoombar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.hasAttribute('data-lens')) {
+    lensIdx = (lensIdx + 1) % backCams.length;
+    try { localStorage.setItem('tscam_lens', String(lensIdx)); } catch (e2) {}
+    startCam(); toast(`렌즈 ${lensIdx + 1} — 더 넓게 보이는 렌즈를 골라 쓰세요`);
+    return;
+  }
+  setZoom(Number(b.dataset.z)); toast(zoom.toFixed(1) + '×');
+});
 {
   // two-finger pinch on the picture
   const pts = new Map(); let d0 = 0, z0 = 1;
@@ -596,14 +633,18 @@ function metersTo(lat, lon) {
   return Math.hypot(dx, dy);
 }
 // inside an apartment complex the 지번 covers the whole complex: name the nearest building (동) as well
-function findAptDong() {
-  if (!kplaces || !geo) return;
-  const at = {lat: geo.lat, lon: geo.lon};
+// GPS sends a new fix about every second: keep the answer even if the fix moved meanwhile (only a newer search replaces it),
+// and search again after ~10 m of walking, since neighbouring buildings are only 30–60 m apart
+let dongSeq = 0, dongAt = null;
+function findAptDong(force) {
+  if (!kplaces || !geo || !S.showApt) return;
+  if (!force && dongAt && metersTo(dongAt.lat, dongAt.lon) < 10) return;
+  const at = {lat: geo.lat, lon: geo.lon}, seq = ++dongSeq; dongAt = at;
   kplaces.keywordSearch('아파트 동', (res, st) => {
-    if (geo.lat !== at.lat || geo.lon !== at.lon) return;
-    const hit = st === kakao.maps.services.Status.OK && res.find(p => /아파트 동$/.test(p.category_name) && Number(p.distance) <= 80);
-    const next = hit ? hit.place_name : '';
-    if (next !== aptDong) { aptDong = next; paintStill(); }
+    if (seq !== dongSeq) return;
+    const hit = st === kakao.maps.services.Status.OK && res.find(p => /아파트 동$/.test(p.category_name) && Number(p.distance) <= 100);
+    const next = hit ? hit.place_name : '', lot = hit ? hit.address_name : '';
+    if (next !== aptDong || lot !== aptLot) { aptDong = next; aptLot = lot; paintStill(); }
   }, {location: new kakao.maps.LatLng(at.lat, at.lon), radius: 120, sort: kakao.maps.services.SortBy.DISTANCE});
 }
 async function reverse(force) {
@@ -616,6 +657,7 @@ async function reverse(force) {
       const r = res[0];
       addrJ = r.address ? r.address.address_name : '';
       addrR = r.road_address ? r.road_address.address_name + (r.road_address.building_name ? ' ' + r.road_address.building_name : '') : '';
+      addrNear = !r.road_address;
       paintStill();
       // GPS often lands on a lot's edge where Kakao gives no 도로명: look it up from the 지번 instead
       if (!addrR && addrJ) {
@@ -625,11 +667,11 @@ async function reverse(force) {
           const ra = res2[0].road_address;
           // skip answers that are underground (a subway station) or far from where the photo is taken
           if (!ra || / 지하 /.test(ra.address_name) || metersTo(Number(res2[0].y), Number(res2[0].x)) > 700) return;
-          addrR = ra.address_name + (ra.building_name ? ' ' + ra.building_name : ''); paintStill();
+          addrR = ra.address_name + (ra.building_name ? ' ' + ra.building_name : ''); addrNear = false; paintStill();
         });
       }
     });
-    findAptDong();
+    findAptDong(force);
     return;
   }
   try {
@@ -651,7 +693,7 @@ function startGeo() {
   setGps('', '위치 확인 중');
   navigator.geolocation.watchPosition(p => {
     geo = {lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy};
-    setGps('ok', `GPS ±${Math.round(geo.acc)}m`); reverse(false); paintStill();
+    setGps('ok', `GPS ±${Math.round(geo.acc)}m`); reverse(false); if (kgeo && S.lookup) findAptDong(); paintStill();
   }, () => setGps('warn', '위치 없음 · 직접 입력'), {enableHighAccuracy: true, maximumAge: 10000, timeout: 20000});
 }
 

@@ -75,6 +75,14 @@ button{cursor:pointer}
 .tg input{width:22px;height:22px;accent-color:var(--acc)}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .note{font-size:13px;color:var(--dim);margin:4px 0 0}
+.gwarn{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:var(--acc);color:#111;padding:6px 12px;border-radius:10px;font-size:13px;font-weight:700;z-index:2;max-width:92%;text-align:center;pointer-events:none}
+.gwarn[hidden]{display:none}
+#gps{cursor:pointer;border:0;font:inherit}
+.pnote{color:var(--dim);font-size:13px;margin:2px 0 12px;line-height:1.5}
+.plist{display:grid;gap:8px;padding-bottom:8px}
+.plist button{text-align:left;padding:12px 14px;border-radius:12px;border:1px solid #333;background:#0c0c0c;color:var(--ink);font-size:16px;line-height:1.4}
+.plist button small{display:block;color:var(--dim);font-size:13px}
+.plist button[aria-pressed=true]{border-color:var(--acc)}
 .shade{position:fixed;inset:0;background:#000a;z-index:4;display:none}
 .shade.show{display:block}
 .viewer{position:fixed;inset:0;background:#000;z-index:6;display:none;flex-direction:column}
@@ -122,7 +130,7 @@ button{cursor:pointer}
 <body>
 <div class="top">
   <h1>타임스탬프 카메라</h1>
-  <span class="chip" id="gps"><i></i><span>위치 확인 전</span></span>
+  <button class="chip" id="gps" aria-label="위치 · 눌러서 주소 고르기"><i></i><span>위치 확인 전</span></button>
   <button class="icon" id="full" aria-label="전체 화면" hidden><svg viewBox="0 0 24 24"><path id="fullIco" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <button class="icon" id="openRoom" aria-label="팀 사진방"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg><b id="rbadge"></b></button>
   <button class="icon" id="embedDone" aria-label="다 찍었어요" hidden style="width:auto;border-radius:22px;padding:0 16px;background:#ffcc00;color:#000;font-weight:700;font-size:15px">완료</button>
@@ -133,6 +141,7 @@ button{cursor:pointer}
 <div class="view" id="view">
   <canvas id="cv" width="1280" height="960" aria-label="카메라 미리보기"></canvas>
   <div class="flash" id="flash"></div>
+  <div class="gwarn" id="gwarn" hidden></div>
   <div class="empty" id="empty">
     <p id="emptyMsg">카메라를 켜는 중이에요…</p>
     <div class="row" style="justify-content:center">
@@ -151,6 +160,11 @@ button{cursor:pointer}
 </div>
 
 <div class="shade" id="shade"></div>
+<section class="sheet" id="psheet" aria-label="주소 고르기">
+  <header><h2>주소 고르기</h2><button class="btn ghost" id="closePick">닫기</button></header>
+  <p class="pnote" id="pnote"></p>
+  <div class="plist" id="plist"></div>
+</section>
 <section class="sheet" id="sheet" aria-label="설정">
   <header><h2>설정</h2><button class="btn ghost" id="closeSet">완료</button></header>
   <div class="grp">
@@ -243,6 +257,7 @@ const persist = () => { try { localStorage.setItem('tscam', JSON.stringify(S)); 
 if (!(saved.v >= 2)) { S.afmt = 'both'; S.v = 2; persist(); }
 
 let stream = null, facing = 'environment', live = false, still = null, stillTime = null;
+let fixes = [], pick = null;
 let geo = null, addrJ = '', addrR = '', aptDong = '', aptLot = '', addrNear = false, lastLookup = null, kgeo = null, kplaces = null;
 // "잠실동 320-1" → "잠실동 320": the building's main lot number, to tell whether a 동 belongs to the lot GPS is on
 const lotOf = s => String(s || '').trim().replace(/(\d+)-\d+$/, '$1');
@@ -250,12 +265,14 @@ const addrRows = () => {
   if (S.place.trim()) return [['위치', S.place.trim()]];
   if (!S.showAddr) return [];
   // only name the 동 when it stands on the same lot as the 지번 — otherwise GPS is beside the complex, not in it
-  const apt = S.showApt && aptDong && addrJ && lotOf(aptLot) === lotOf(addrJ) ? [['아파트', aptDong]] : [];
+  // an address picked by hand from the nearby list wins over the GPS guess
+  const AJ = pick ? pick.j : addrJ, AR = pick ? pick.r : addrR, near = pick ? false : addrNear;
+  const apt = S.showApt && aptDong && AJ && lotOf(aptLot) === lotOf(AJ) ? [['아파트', aptDong]] : [];
   // GPS on a road or empty lot (no building there): say "부근", the photo was taken somewhere next to it
-  const J = addrJ ? addrJ + (addrNear ? ' 부근' : '') : '';
-  if (S.afmt === 'road') return [['도로명', addrR || J], ...apt];
-  if (S.afmt === 'jibun') return [['지번', J || addrR], ...apt];
-  return [['지번', J], ['도로명', addrR !== addrJ ? addrR : ''], ...apt];
+  const J = AJ ? AJ + (near ? ' 부근' : '') : '';
+  if (S.afmt === 'road') return [['도로명', AR || J], ...apt];
+  if (S.afmt === 'jibun') return [['지번', J || AR], ...apt];
+  return [['지번', J], ['도로명', AR !== AJ ? AR : ''], ...apt];
 };
 const shots = []; let cur = -1, confirmReload = false, camTry = 0;
 let zoom = 1, zcap = null, ztrack = null, zBusy = false;
@@ -305,7 +322,7 @@ $('reload').onclick = () => {
   location.reload();
 };
 $('closeSet').onclick = () => openSheet(false);
-$('shade').onclick = () => openSheet(false);
+$('shade').onclick = () => { openSheet(false); openPickSheet(false); };
 
 let tT; const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('show'), 2400); };
 
@@ -692,10 +709,70 @@ function startGeo() {
   if (!navigator.geolocation) { setGps('warn', '위치 없음'); return; }
   setGps('', '위치 확인 중');
   navigator.geolocation.watchPosition(p => {
-    geo = {lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy};
-    setGps('ok', `GPS ±${Math.round(geo.acc)}m`); reverse(false); if (kgeo && S.lookup) findAptDong(); paintStill();
-  }, () => setGps('warn', '위치 없음 · 직접 입력'), {enableHighAccuracy: true, maximumAge: 10000, timeout: 20000});
+    // GPS jumps around: of the fixes from the last 8 seconds use the most exact one (newest wins a tie)
+    const now = Date.now();
+    fixes.push({lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy || 999, t: now});
+    fixes = fixes.filter(f => now - f.t < 8000);
+    const best = fixes.reduce((a, b) => b.acc <= a.acc ? b : a);
+    geo = {lat: best.lat, lon: best.lon, acc: best.acc};
+    if (pick && metersTo(pick.lat, pick.lon) > 50) { pick = null; toast('자리를 옮겨서 주소를 다시 GPS로 찾아요.'); }
+    showGps(); reverse(false); if (kgeo && S.lookup) findAptDong(); paintStill();
+  }, () => setGps('warn', '위치 없음 · 직접 입력'), {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
 }
+// the chip says how exact GPS is; when it is too rough for a street number, a yellow note asks to wait
+const BAD_ACC = 25;
+function showGps() {
+  if (!geo) return;
+  const a = Math.round(geo.acc), bad = geo.acc > BAD_ACC;
+  setGps(bad ? 'warn' : 'ok', pick ? '고른 주소 ▾' : `GPS ±${a}m ▾`);
+  const w = $('gwarn');
+  w.hidden = !(bad && !pick && S.showAddr && !S.place.trim());
+  w.textContent = `위치 오차 ±${a}m — 잠깐 기다리거나, 위 GPS를 눌러 주소를 골라 주세요`;
+}
+
+/* ---------- pick the address by hand: street numbers around the GPS spot ---------- */
+const openPickSheet = v => { $('psheet').classList.toggle('open', v); $('shade').classList.toggle('show', v); };
+$('closePick').onclick = () => openPickSheet(false);
+$('gps').onclick = async () => {
+  if (!geo) { toast('아직 위치를 못 잡았어요.'); return; }
+  if (!kgeo) { toast('주소 찾기를 쓸 수 없어요. 설정의 "위치 직접 적기"에 적어 주세요.'); return; }
+  const at = {lat: geo.lat, lon: geo.lon, acc: geo.acc};
+  $('pnote').textContent = `GPS 오차 ±${Math.round(at.acc)}m. 근처 번지를 찾는 중…`;
+  $('plist').innerHTML = '';
+  openPickSheet(true);
+  // ask Kakao for the lot at the spot and at rings of points around it (8 directions, out to 45 m)
+  const pts = [[0, 0]];
+  [8, 16, 24, 32, 45].forEach(r => { for (let k = 0; k < 8; k++) pts.push([r * Math.cos(k * Math.PI / 4), r * Math.sin(k * Math.PI / 4)]); });
+  const kx = 111320 * Math.cos(at.lat * Math.PI / 180);
+  const found = new Map();
+  await Promise.all(pts.map(([dx, dy]) => new Promise(done => {
+    kgeo.coord2Address(at.lon + dx / kx, at.lat + dy / 111320, (res, st) => {
+      if (st === kakao.maps.services.Status.OK && res.length && res[0].address) {
+        const r = res[0], j = r.address.address_name, d = Math.hypot(dx, dy);
+        const road = r.road_address ? r.road_address.address_name + (r.road_address.building_name ? ' ' + r.road_address.building_name : '') : '';
+        const o = found.get(j);
+        if (!o || d < o.d) found.set(j, {j, r: road || (o && o.r) || '', d});
+        else if (!o.r && road) o.r = road;
+      }
+      done();
+    });
+  })));
+  // buildings first by distance; lots with no building (roads, open ground) after them
+  const list = [...found.values()].sort((a, b) => (!a.r - !b.r) || a.d - b.d).slice(0, 12);
+  $('pnote').textContent = list.length
+    ? `GPS 오차 ±${Math.round(at.acc)}m. 찍는 곳을 고르면 그 주소로 새겨요. 50m 넘게 움직이면 다시 GPS로 찾아요.`
+    : '근처 번지를 찾지 못했어요. 설정의 "위치 직접 적기"에 적어 주세요.';
+  const short = s => s.replace(/^\S+ \S+ /, '');
+  $('plist').innerHTML = `<button data-i="-1" aria-pressed="${!pick}">자동 (GPS로 찾은 주소)<small>${esc(short(addrJ || '주소 없음'))}${addrNear ? ' 부근' : ''}</small></button>`
+    + list.map((o, i) => `<button data-i="${i}" aria-pressed="${!!pick && pick.j === o.j}">${esc(short(o.j))}<small>${o.r ? esc(short(o.r)) : '건물 없는 땅(길·공터)'} · 약 ${Math.round(o.d)}m</small></button>`).join('');
+  $('plist').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = Number(b.dataset.i);
+    pick = i < 0 ? null : {j: list[i].j, r: list[i].r, lat: at.lat, lon: at.lon};
+    openPickSheet(false); showGps(); paintStill();
+    toast(pick ? `「${short(pick.j)}」로 새겨요.` : 'GPS로 찾은 주소로 새겨요.');
+  };
+};
 
 /* ---------- risk app link: ?embed=risk (opened inside 위험성평가 as an in-app window) ---------- */
 const EMBED = (() => { try { return new URLSearchParams(location.search).get('embed') === 'risk' && window.parent !== window; } catch (e) { return false; } })();

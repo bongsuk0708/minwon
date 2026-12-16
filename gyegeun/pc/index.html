@@ -243,7 +243,7 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v67</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v68</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
   <button class="chip" id="bReload">새로고침</button>
@@ -642,6 +642,10 @@ const CARS = {
   '6110':{s:'',      d:'자원순환공원', f:'86모6110',  j:'야간'},
   '7507':{s:'',      d:'자원순환공원', f:'85노7507',  j:'주간'}
 };
+/* 이제 안 쓰는 차량 — 차량 고르는 목록에서만 뺍니다 (2026-12-16).
+   위 차량표에서는 지우지 않습니다. 지우면 지난 전표의 조·차량번호 표시가 바뀝니다. */
+const GONE = new Set(['1286','4830','5635']);
+const pickVehs = keep => Object.keys(CARS).filter(v=>!GONE.has(v) || v===keep);
 // 조가 저장되지 않은 옛 전표는 차량 기본값으로 봅니다
 /* 근무조는 차량에 딸린 것이지 전표에 딸린 것이 아닙니다.
    그래서 아래 차량표를 먼저 봅니다 — 조가 바뀌면 지난 전표까지 한 번에 맞습니다.
@@ -873,7 +877,7 @@ async function load(){
   }
 }
 function fillSelects(){
-  const vs=[...new Set(all.map(r=>r.veh))].sort(), cur=$('#fVeh').value;
+  const vs=[...new Set(all.map(r=>r.veh))].filter(v=>!GONE.has(v)).sort(), cur=$('#fVeh').value;
   $('#fVeh').innerHTML='<option value="">전체 차량</option>'+vs.map(v=>`<option${v===cur?' selected':''}>${v}</option>`).join('');
   const ss=[...new Set(all.map(r=>r.seong))], cs=$('#fSeong').value;
   $('#fSeong').innerHTML='<option value="">전체 성상</option>'+SEONG.filter(s=>ss.includes(s)).map(s=>`<option${s===cs?' selected':''}>${s}</option>`).join('');
@@ -1239,7 +1243,7 @@ function edit(id){
   const r=all.find(x=>x.id===id); if(!r) return;
   mId=id;
   $('#mSub').textContent = `전표번호 없이 기록된 건 · 등록 ${new Date(r.at).toLocaleString('ko-KR')}`;
-  $('#mVeh').innerHTML   = Object.keys(CARS).map(v=>`<option>${v}</option>`).join('')
+  $('#mVeh').innerHTML   = pickVehs(r.veh).map(v=>`<option>${v}</option>`).join('')
                          + (CARS[r.veh]?'':`<option>${r.veh}</option>`);
   $('#mSeong').innerHTML = SEONG.map(x=>`<option>${x}</option>`).join('');
   $('#mSite').innerHTML  = siteOptions(r.site);
@@ -1879,7 +1883,7 @@ function ePreview(){
 }
 function eInit(){
   $('#eDate').value = today();
-  $('#eVeh').innerHTML = Object.keys(CARS).map(v=>`<option value="${v}">${v}</option>`).join('');
+  $('#eVeh').innerHTML = pickVehs().map(v=>`<option value="${v}">${v}</option>`).join('');
   $('#eSeong').innerHTML = '<option value="">— 성상을 고르세요 —</option>'+SEONG.map(s=>`<option>${s}</option>`).join('');
   $('#eSite').innerHTML = siteOptions();
   eSync(); ePreview();

@@ -134,6 +134,15 @@ body.nv{padding-top:44px}
 }
 .slip .from{font-size:12px;color:var(--dim);font-weight:700;flex-shrink:0}
 .slip.dup{border-color:#C0392B;background:#FDF3F2}
+/* 전표번호·시각 칸 — 빠졌거나 이상할 때만 엽니다 (12/18) */
+.slip .fx{display:flex;gap:7px;margin-top:10px}
+.slip .fx label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:800;color:var(--dim);min-width:0}
+.slip .fx label.n{flex:1.4}
+.slip .fx label.t{flex:1}
+.slip .fx input{width:100%;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:9px;
+  padding:9px 8px;font-size:16px;font-weight:700;color:var(--tx);outline:none}
+.slip .fx input.need{border:2px solid var(--bad);background:#FDF2F0}
+.slip .fxwhy{margin-top:7px;font-size:12.5px;font-weight:800;color:var(--bad)}
 .slip .dtag2.chk{background:#B9770E}
 .slip .dtag2{font-size:12px;font-weight:800;color:#fff;background:#C0392B;border-radius:7px;
   padding:3px 9px;flex-shrink:0}
@@ -306,7 +315,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v69 · 2026-11-30 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v70 · 2026-12-18 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -521,6 +530,60 @@ function dropShot(id){
 }
 function siteName(){ return form.site==='＋ 직접 입력' ? (form.etc.trim()||'') : form.site; }
 
+/* ── 전표번호·시각 확인 (12/18) ──
+   판독이 번호를 못 읽거나 시각을 잘못 읽은 채로 올라가서, 사무실에서 사진을 보고
+   하루 10~25장씩 고치고 있었습니다 (12/18: 번호 빈칸 4장, 2차 시각 08:08 ← 09:08 같은 것 6장).
+   저장 전에 그런 줄만 번호·시각 칸을 열어 기사님께 종이 전표를 보고 채워 달라고 합니다. */
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// 3587호 자원순환공원 전표는 1차가 전날 시각이라 앞뒤가 바뀌어 보이는 게 맞습니다
+function backOk(r){ return cfg.veh==='3587' && !(r.site||siteName()).includes('강남'); }
+function timeIssue(r){
+  const t1=r.t1||'', t2=r.t2||'';
+  if(!t1 && !t2) return '시간 없음';
+  if(!t1 || !HHMM.test(t1)) return '1차 시간 없음';
+  if(!t2 || !HHMM.test(t2)) return '2차 시간 없음';
+  // 밤 11시대에 들어가 새벽에 나온 것(23:45~00:04)은 맞습니다
+  if(t2 < t1 && !(t1 >= '20:00' && t2 <= '08:00') && !backOk(r)) return '2차 시간이 1차보다 이름';
+  return '';
+}
+function timeBad(r,k){
+  const q=timeIssue(r); if(!q) return false;
+  if(q==='시간 없음' || q.startsWith('2차 시간이')) return true;
+  return q.startsWith(k==='t1'?'1차':'2차');
+}
+// 전표 모양을 아는 두 곳만 봅니다 (자원순환공원: 번호 6자리·1차/2차 시간, 강남: 번호 5자리·시간 하나)
+function knownSite(r){ const s=r.site||siteName(); return s==='자원순환공원' || s.includes('강남'); }
+function slipIssue(r){
+  if(!(+r.w>0) || !knownSite(r)) return '';
+  const p=[];
+  if(!r.no) p.push('전표번호 없음');
+  const t=timeIssue(r); if(t) p.push(t);
+  return p.join(' · ');
+}
+// 손으로 넣은 번호·시각을 대장과 같은 모양으로 맞춥니다 — 59 → 000059, 0308 → 03:08
+function fixNorm(r){
+  const site = r.site || siteName();
+  let no = String(r.no||'').replace(/\D/g,'');
+  if(no && +no>0){
+    const n = site.includes('강남') ? 5 : site==='자원순환공원' ? 6 : 0;
+    if(no.length<n) no=no.padStart(n,'0');
+  } else no='';
+  r.no = no;
+  ['t1','t2'].forEach(k=>{
+    let v = String(r[k]||'').trim();
+    if(!v || HHMM.test(v)) { r[k]=v; return; }
+    const m = v.match(/^(\d{1,2})\D+(\d{1,2})/);
+    let d = m ? m[1].padStart(2,'0')+m[2].padStart(2,'0') : v.replace(/\D/g,'');
+    if(d.length===3) d='0'+d;
+    if(d.length>=4){ const s=d.slice(0,2)+':'+d.slice(2,4); r[k]=HHMM.test(s)?s:v; } else r[k]=v;
+  });
+  // 강남 전표는 시간이 하나뿐입니다 — 대장에는 1차·2차에 같은 시간으로 들어갑니다
+  if(site.includes('강남')){
+    if(HHMM.test(r.t1) && !r.t2) r.t2=r.t1;
+    else if(HHMM.test(r.t2) && !r.t1) r.t1=r.t2;
+  }
+}
+
 function drawSlips(){
   $('#fSlips').innerHTML = form.rows.map((r,i)=>{
     const s = r.site || siteName();
@@ -540,6 +603,11 @@ function drawSlips(){
         <input type="number" inputmode="numeric" class="w${r.auto?' auto':''}" placeholder="0" value="${r.w}">
         <span class="kg">kg</span>
       </div>
+      ${r.ask ? `<div class="fx">
+        <label class="n">전표번호<input class="fxi${!r.no?' need':''}" data-f="no" inputmode="numeric" autocomplete="off" placeholder="전표 보고 넣기" value="${r.no||''}"></label>
+        <label class="t">1차 시간<input class="fxi${timeBad(r,'t1')?' need':''}" data-f="t1" inputmode="numeric" autocomplete="off" placeholder="00:00" value="${r.t1||''}"></label>
+        <label class="t">2차 시간<input class="fxi${timeBad(r,'t2')?' need':''}" data-f="t2" inputmode="numeric" autocomplete="off" placeholder="00:00" value="${r.t2||''}"></label>
+      </div>${slipIssue(r)?`<div class="fxwhy">⚠ ${slipIssue(r)} — 종이 전표 보고 빨간 칸을 채워 주세요</div>`:''}` : ''}
     </div>`;
   }).join('')
   + (form.rows.length<8 ? '<button class="addrow" id="fAddRow">＋ 전표 줄 추가</button>' : '');
@@ -1570,6 +1638,16 @@ $('#fSlips').addEventListener('input', e=>{
     // 손으로 고치셨으면 1차·2차와 안 맞을 수 있으니 「확인」 표시와 함께 내려놓습니다
     if(r.chk){ r.chk=false; const tag=box.querySelector('.dtag2.chk'); if(tag) tag.remove(); }
   }
+  // 전표번호·시각 칸 (12/18)
+  const f = e.target.dataset.f;
+  if(f){
+    r[f] = e.target.value.trim();
+    if(f==='no') e.target.classList.toggle('need', !r.no);
+    else box.querySelectorAll('[data-f="t1"],[data-f="t2"]').forEach(x=>{
+      const k=x.dataset.f, tmp=Object.assign({}, r); fixNorm(tmp);
+      x.classList.toggle('need', timeBad(tmp,k));
+    });
+  }
   updateDock();
 });
 
@@ -1593,6 +1671,24 @@ $('#bSave').onclick = async ()=>{
   rememberSite(siteName());
   let rows = form.rows.filter(r=>+r.w>0);
   if(!rows.length){ toast('실중량을 입력하세요','err'); return; }
+
+  // 전표번호가 없거나 시간이 비었거나 앞뒤가 바뀐 줄 — 저장 전에 한 번 짚어 드립니다 (12/18).
+  // 처음 「저장」 때는 그 줄의 번호·시간 칸을 빨갛게 열어 보여 드리고 멈춥니다.
+  // 종이 전표에서도 안 보일 수 있으니 막지는 않습니다 — 한 번 더 누르면 그대로 저장합니다.
+  rows.forEach(fixNorm);
+  const gaps = rows.filter(r=>slipIssue(r));
+  if(gaps.some(r=>!r.asked)){
+    gaps.forEach(r=>{ r.ask=true; r.asked=true; });
+    drawSlips();
+    alert(`전표번호나 시간이 빠졌거나 이상한 전표가 ${gaps.length}장 있습니다.\n\n`
+      + gaps.slice(0,5).map(r=>`  ${comma(+r.w)}kg — ${slipIssue(r)}`).join('\n')
+      + (gaps.length>5 ? `\n  … 외 ${gaps.length-5}장` : '')
+      + `\n\n아래 빨간 칸을 종이 전표 보고 채운 뒤 「저장」을 다시 눌러 주세요.\n`
+      + `(전표에서도 안 보이면 비워 둔 채 「저장」을 한 번 더 누르면 그대로 저장됩니다.)`);
+    const first = $('#fSlips .fxi.need');
+    if(first) first.scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
 
   // 사진에서 읽은 날짜가 오늘에서 많이 떨어져 있으면 한 번 더 여쭙니다.
   // 어두운 데서 찍으면 날짜 숫자만 잘못 읽히는 일이 잦습니다.
@@ -1985,7 +2081,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v69';
+const APP_VER = 'v70';
 let newVer = null;
 
 function appBusy(){

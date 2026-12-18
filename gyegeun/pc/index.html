@@ -125,6 +125,8 @@ tfoot td{background:var(--card2);font-weight:800;border-top:1px solid var(--line
 .mf label{font-size:12px;color:var(--dim);font-weight:700}
 .mf input,.mf select{background:var(--card);border:1px solid var(--line);color:var(--tx);padding:10px 12px;border-radius:9px;outline:none;font-size:15px;width:100%}
 .mf input:focus,.mf select:focus{border-color:var(--acc)}
+.mrow3{display:flex;gap:10px}
+.mrow3 .mf{flex:1;min-width:0}
 .mf input.w{font-size:22px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
 .mfoot{display:flex;gap:9px;justify-content:flex-end;margin-top:20px}
 .empty{text-align:center;color:var(--dim);padding:60px 20px}
@@ -243,7 +245,7 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v68</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v69</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
   <button class="chip" id="bReload">새로고침</button>
@@ -296,6 +298,7 @@ tr.picked{background:#FBEAE8}
   <div id="period"></div>
   <div id="msg"></div>
   <div id="trash"></div>
+  <div id="missing"></div>
   <div id="xlwarn"></div>
   <div id="picbar"></div>
   <div id="pickbar"></div>
@@ -350,6 +353,11 @@ tr.picked{background:#FBEAE8}
     <div class="mf"><label>성상</label><select id="mSeong"></select></div>
     <div class="mf"><label>반입처</label><select id="mSite"></select></div>
     <div class="mf"><label>실중량 (kg)</label><input type="number" inputmode="numeric" class="w" id="mW"></div>
+    <div class="mrow3">
+      <div class="mf"><label>전표번호</label><input type="text" inputmode="numeric" id="mNo" autocomplete="off" placeholder="000123"></div>
+      <div class="mf"><label>1차 시간</label><input type="text" inputmode="numeric" id="mT1" autocomplete="off" placeholder="00:00"></div>
+      <div class="mf"><label>2차 시간</label><input type="text" inputmode="numeric" id="mT2" autocomplete="off" placeholder="00:00"></div>
+    </div>
     <div class="mfoot">
       <button class="chip" id="mCancel">취소</button>
       <button class="go" id="mSave">저장</button>
@@ -426,6 +434,40 @@ function isDoubleSave(r){
   });
 }
 
+/* ── 전표번호·시간 (12/18) ──
+   현장 폰 판독이 번호를 못 읽거나 시각을 잘못 읽은 채 올라온 것을 「확인 필요」에 띄웁니다.
+   12/14 계근분부터만 봅니다 (그 전 것은 사무실에서 사진으로 하나씩 맞춰 보기 전이라 빈칸이 70여 장 있습니다). */
+const NOCHK_FROM = '2026-12-14';
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function normT(v){
+  v = String(v||'').trim();
+  if(!v || HHMM.test(v)) return v;
+  const m = v.match(/^(\d{1,2})\D+(\d{1,2})$/);
+  let d = m ? m[1].padStart(2,'0')+m[2].padStart(2,'0') : v.replace(/\D/g,'');
+  if(d.length===3) d='0'+d;
+  const s = d.length===4 ? d.slice(0,2)+':'+d.slice(2) : '';
+  return HHMM.test(s) ? s : null;          // null = 잘못 넣음
+}
+function normNo(v, site){
+  let no = String(v||'').replace(/\D/g,'');
+  if(!no || !(+no>0)) return '';
+  const n = (site||'').includes('강남') ? 5 : site==='자원순환공원' ? 6 : 0;
+  return no.length<n ? no.padStart(n,'0') : no;
+}
+function slipFlags(r){
+  const f=[];
+  if(!r.date || r.date < NOCHK_FROM) return f;
+  const site = r.site||'';
+  if(!(site==='자원순환공원' || site.includes('강남'))) return f;   // 전표 모양을 아는 두 곳만
+  if(!r.no) f.push('전표번호 빈칸');
+  const t1=r.t1||'', t2=r.t2||'';
+  if(!t1 || !t2) f.push(!t1 && !t2 ? '시간 빈칸' : (!t1?'1차':'2차')+' 시간 빈칸');
+  // 2차가 1차보다 이름 — 밤 11시대에 들어가 새벽에 나온 것과, 1차가 전날인 3587호 자원순환공원 전표는 맞습니다
+  else if(t2 < t1 && !(t1 >= '20:00' && t2 <= '08:00') && !(r.veh==='3587' && site==='자원순환공원'))
+    f.push(`시간 앞뒤가 바뀜 (${t1}~${t2})`);
+  return f;
+}
+
 /* 이 전표가 사진·양식과 어긋나는 점들 */
 function flagsOf(r){
   if(okm[r.id]) return [];      // 사람이 보고 맞다고 한 것
@@ -444,6 +486,8 @@ function flagsOf(r){
   // 대장에서 차량을 바로잡으면 같아져서 이 표시는 없어집니다.
   if(r.slipVeh && r.slipVeh!==r.veh)
     f.push(`전표 차량번호 ${(CARS[r.slipVeh]||{}).f || r.slipVeh} — ${r.veh}호로 저장됨`);
+  // 전표번호·시간이 비었거나 앞뒤가 바뀐 것 — 사진 보고 「수정」에서 넣으면 없어집니다
+  f.push(...slipFlags(r));
   const c = r.batch && chk[r.batch];
   if(c){
     // 읽어낸 숫자는 1차−2차＝실중량 검산을 통과한 것이라 믿을 만합니다.
@@ -592,6 +636,66 @@ function drawXlWarn(){
     ${bad.length>20?`<p>… 외 ${comma(bad.length-20)}건. 위에서부터 고치시면 계속 올라옵니다.</p>`:''}
   </div>`;
 }
+/* ── 전표가 한 장도 안 올라온 근무 (12/18) ──
+   12/16 근무분 7657호 전표 3장이 통째로 안 올라왔는데, 다음 날 부장님이 먼저 찾으셨습니다.
+   거의 매일 올라오는 차인데 어느 근무분이 0장이면 위에 띄웁니다.
+   · 저녁 8시 이후 계량은 다음 날 근무로 셉니다 (야간조는 밤 10시~새벽 5시가 한 근무).
+   · 오늘과 일요일은 안 봅니다 (오늘 것은 아직 올리는 중). 최근 7일만 봅니다.
+   · 전표가 거의 없는 날(쉬는 날)은 안 봅니다. 나중에 올라오면 저절로 없어집니다.
+   · 그날 정말 쉬었으면 「쉰 날 · 확인함」을 누르면 이 PC에서는 다시 안 띄웁니다. */
+const MISS_LS = 'gg_missok';
+function missList(){
+  const DAY=86400000, t0=new Date(); t0.setHours(0,0,0,0);
+  const days=[];                                   // 어제부터 거꾸로 14일 (일요일 빼고)
+  for(let i=1;i<=14;i++){ const d=new Date(t0.getTime()-i*DAY); if(d.getDay()!==0) days.push(ymd(d)); }
+  const from=days[days.length-1];
+  const has={}, perDay={};
+  all.forEach(r=>{
+    if(!r.date || !r.veh) return;
+    let d=r.date;
+    if(r.t1 && r.t1>='20:00'){ const x=new Date(r.date+'T00:00:00'); x.setDate(x.getDate()+1); d=ymd(x); }
+    if(d<from) return;
+    has[r.veh+'|'+d]=1; perDay[d]=(perDay[d]||0)+1;
+  });
+  const busy=days.filter(d=>(perDay[d]||0)>=5);
+  if(busy.length<3) return [];
+  let ok={}; try{ ok=JSON.parse(localStorage.getItem(MISS_LS)||'{}'); }catch(e){}
+  const week=ymd(new Date(t0.getTime()-7*DAY));
+  const out=[];
+  Object.keys(CARS).filter(v=>!GONE.has(v)).forEach(v=>{
+    const n=busy.filter(d=>has[v+'|'+d]).length;
+    if(n < busy.length*0.6) return;                // 가끔만 나오는 차는 안 봅니다
+    busy.forEach(d=>{ if(d>=week && !has[v+'|'+d] && !ok[v+'|'+d]) out.push({v,d}); });
+  });
+  return out.sort((a,b)=>a.d.localeCompare(b.d)||a.v.localeCompare(b.v));
+}
+function drawMissing(){
+  const el=$('#missing'); if(!el) return;
+  const miss=missList();
+  if(!miss.length){ el.innerHTML=''; return; }
+  const md=d=>d.slice(5).replace('-','/');
+  const prev=d=>{ const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()-1); return ymd(x); };
+  el.innerHTML = `<div class="xw">
+    <h3>⚠ 전표가 한 장도 안 올라온 근무 ${miss.length}건</h3>
+    <p>거의 매일 올라오는 차인데, 이 근무분 전표가 하나도 없습니다. 기사에게 종이 전표가 있는지 물어보세요.<br>
+       나중에 올라오면 이 줄은 저절로 없어집니다. 그날 쉬었으면 「쉰 날 · 확인함」을 누르세요.</p>
+    <table>
+      <thead><tr><th>차량</th><th>조</th><th>근무</th><th></th></tr></thead>
+      <tbody>${miss.map(m=>{ const j=(CARS[m.v]||{}).j||'';
+        return `<tr><td class="veh num">${m.v}</td><td>${j}</td>
+        <td class="num">${j==='야간' ? `${md(prev(m.d))} 밤 ~ ${md(m.d)} 새벽` : md(m.d)}</td>
+        <td style="text-align:right"><button class="mini" data-missok="${m.v}|${m.d}">쉰 날 · 확인함</button></td></tr>`; }).join('')}</tbody>
+    </table>
+  </div>`;
+}
+function missOk(e){
+  const b=e.target.closest('[data-missok]'); if(!b) return;
+  let ok={}; try{ ok=JSON.parse(localStorage.getItem(MISS_LS)||'{}'); }catch(_){}
+  ok[b.dataset.missok]=1;
+  try{ localStorage.setItem(MISS_LS, JSON.stringify(ok)); }catch(_){}
+  drawMissing();
+}
+
 const SITES = ['자원순환공원','강남자원회수시설','수도권매립지','뉴그린','대일개발','리누','번영','케이텍'];
 // 기본 목록 + 지금까지 실제로 쓰인 시설명 + 사무실에서 추가한 시설명
 function allSites(){
@@ -1026,6 +1130,7 @@ function byTime(rows){
 
 function render(){
   drawTrash();
+  drawMissing();
   drawXlWarn();
   const rows = picked();
   const sum={}; SEONG.forEach(s=>sum[s]=0);
@@ -1242,7 +1347,8 @@ let mId=null;
 function edit(id){
   const r=all.find(x=>x.id===id); if(!r) return;
   mId=id;
-  $('#mSub').textContent = `전표번호 없이 기록된 건 · 등록 ${new Date(r.at).toLocaleString('ko-KR')}`;
+  $('#mSub').textContent = `${r.no?'전표 '+r.no:'전표번호 없음'} · 등록 ${new Date(r.at).toLocaleString('ko-KR')}`;
+  $('#mNo').value=r.no||''; $('#mT1').value=r.t1||''; $('#mT2').value=r.t2||'';
   $('#mVeh').innerHTML   = pickVehs(r.veh).map(v=>`<option>${v}</option>`).join('')
                          + (CARS[r.veh]?'':`<option>${r.veh}</option>`);
   $('#mSeong').innerHTML = SEONG.map(x=>`<option>${x}</option>`).join('');
@@ -1264,6 +1370,13 @@ $('#mSave').onclick = async ()=>{
                site:$('#mSite').value, weight:w,
                jo:(CARS[$('#mVeh').value]||{}).j || '' };
   if(!body.date){ toast('계근일을 확인하세요','err'); return; }
+  // 전표번호·시간 (12/18) — 바뀐 것만 보냅니다. 59 → 000059, 0308 → 03:08
+  const no = normNo($('#mNo').value, body.site);
+  const t1 = normT($('#mT1').value), t2 = normT($('#mT2').value);
+  if(t1===null || t2===null){ toast('시간은 03:08 처럼 넣어 주세요','err'); return; }
+  if(no !== (r.no||'')) body.no = no;
+  if(t1 !== (r.t1||'')) body.t1 = t1;
+  if(t2 !== (r.t2||'')) body.t2 = t2;
   try{
     const res=await fetch(`${DB}/gyegeun/records/${mId}.json`,{method:'PATCH',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1650,6 +1763,7 @@ async function runCheck(){
 }
 $('#bChk').onclick = runCheck;
 $('#bOnlyBad').onclick = ()=>{ onlyBad=!onlyBad; render(); };
+$('#missing').onclick = missOk;
 $('#bOkAll').onclick = async ()=>{
   // 지금 화면에 떠 있는 것만 처리합니다 — 걸러 놓고 누르면 그만큼만
   const ids=[...document.querySelectorAll('#list [data-ok]')].map(b=>b.dataset.ok);

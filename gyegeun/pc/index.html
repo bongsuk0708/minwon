@@ -249,7 +249,7 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v71</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v72</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
   <button class="chip" id="bReload">새로고침</button>
@@ -646,6 +646,7 @@ function drawXlWarn(){
    12/16 근무분 7657호 전표 3장이 통째로 안 올라왔는데, 다음 날 부장님이 먼저 찾으셨습니다.
    거의 매일 올라오는 차인데 어느 근무분이 0장이면 위에 띄웁니다.
    · 저녁 8시 이후 계량은 다음 날 근무로 셉니다 (야간조는 밤 10시~새벽 5시가 한 근무).
+     자정을 넘긴 전표(23:50~00:08)는 찍힌 날짜가 이미 다음 날이라 그대로 둡니다 (12/21).
    · 오늘과 일요일은 안 봅니다 (오늘 것은 아직 올리는 중). 최근 7일만 봅니다.
    · 전표가 거의 없는 날(쉬는 날)은 안 봅니다. 나중에 올라오면 저절로 없어집니다.
    · 그날 정말 쉬었으면 「쉰 날 · 확인함」을 누르면 이 PC에서는 다시 안 띄웁니다. */
@@ -659,7 +660,7 @@ function missList(){
   all.forEach(r=>{
     if(!r.date || !r.veh) return;
     let d=r.date;
-    if(r.t1 && r.t1>='20:00'){ const x=new Date(r.date+'T00:00:00'); x.setDate(x.getDate()+1); d=ymd(x); }
+    if(r.t1 && r.t1>='20:00' && !(r.t2 && r.t2<r.t1)){ const x=new Date(r.date+'T00:00:00'); x.setDate(x.getDate()+1); d=ymd(x); }
     if(d<from) return;
     has[r.veh+'|'+d]=1; perDay[d]=(perDay[d]||0)+1;
   });

@@ -315,7 +315,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v70 · 2026-12-18 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v71 · 2026-12-21 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -1133,12 +1133,117 @@ function slipVehs(text){
   }
   return out;
 }
+/* ── 8686호와 8666호 가리기 (12/21) ──
+   두 차는 셋째 숫자(8/6) 하나만 다른데, 전표 글씨체에서 8과 6이 거의 같아
+   판독기가 8686을 8666으로 읽는 일이 여섯 장에 한 장꼴이었습니다 (12월 59장 중 10장).
+   그래서 판독기 말을 믿지 않고, 같은 칸에 찍힌 첫째 숫자(8)와 둘째·넷째 숫자(6) 중
+   셋째 숫자가 어느 쪽을 닮았는지 그림으로 견줍니다.
+   돌려주는 값: 크면 8(8686), 작으면 6(8666), null이면 숫자 네 개를 못 떼어 냄 */
+const TWIN = ['8666','8686'];
+// 전표 글씨체의 8과 6이 다른 자리 (# + 는 8에만 먹이 있는 곳, = - 는 6이 더 진한 곳). 12월 전표 108장에서 뽑음
+const TWIN_MAP = [
+  '..............-.',
+  '................',
+  '................',
+  '.............+#+',
+  '............+##+',
+  '............+##.',
+  '--.+.-====-.+#+.',
+  '==..............',
+  '==....+++++.....',
+  '=-..++++++++..--',
+  '-...+......++..-'];
+function twinScore(c, bb){
+  const h=bb.y1-bb.y0; if(h<8) return null;
+  const pad=Math.round(h*0.25), x0=Math.max(0,bb.x0-pad), y0=Math.max(0,bb.y0-pad);
+  const W=Math.min(c.width-x0, bb.x1-bb.x0+2*pad), H=Math.min(c.height-y0, h+2*pad), N=W*H;
+  const d=c.getContext('2d').getImageData(x0,y0,W,H).data;
+  const g=new Uint8Array(N), hist=new Array(256).fill(0);
+  for(let i=0;i<N;i++){ g[i]=d[i*4]; hist[g[i]]++; }
+  // 글자와 종이를 가르는 밝기 (Otsu)
+  let sum=0; hist.forEach((n,v)=>{ sum+=n*v; });
+  let wB=0, sB=0, best=0, th=128;
+  for(let t=0;t<256;t++){
+    wB+=hist[t]; if(!wB) continue;
+    const wF=N-wB; if(!wF) break;
+    sB+=t*hist[t];
+    const v=wB*wF*Math.pow(sB/wB-(sum-sB)/wF, 2);
+    if(v>best){ best=v; th=t; }
+  }
+  // 이어진 먹 덩어리를 찾아 왼쪽부터 늘어놓고, 위아래로 갈라진 조각은 한 글자로 합칩니다
+  const seen=new Uint8Array(N), parts=[];
+  for(let s=0;s<N;s++){
+    if(seen[s] || g[s]>th) continue;
+    const st=[s], b={x0:W,x1:0,y0:H,y1:0,n:0}; seen[s]=1;
+    while(st.length){
+      const p=st.pop(), px=p%W, py=(p-px)/W; b.n++;
+      if(px<b.x0) b.x0=px; if(px>b.x1) b.x1=px; if(py<b.y0) b.y0=py; if(py>b.y1) b.y1=py;
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
+        const nx=px+dx, ny=py+dy; if(nx<0||ny<0||nx>=W||ny>=H) continue;
+        const q=ny*W+nx; if(!seen[q] && g[q]<=th){ seen[q]=1; st.push(q); }
+      }
+    }
+    if(b.n>=6 && b.y1-b.y0>h*0.12) parts.push(b);
+  }
+  parts.sort((a,b)=>a.x0-b.x0);
+  const chars=[];
+  for(const b of parts){
+    const l=chars[chars.length-1];
+    if(l && Math.min(l.x1,b.x1)-Math.max(l.x0,b.x0) > 0.4*Math.min(l.x1-l.x0+1, b.x1-b.x0+1)){
+      l.x0=Math.min(l.x0,b.x0); l.x1=Math.max(l.x1,b.x1); l.y0=Math.min(l.y0,b.y0); l.y1=Math.max(l.y1,b.y1);
+    }else chars.push(Object.assign({}, b));
+  }
+  const four=chars.filter(b=>b.y1-b.y0>h*0.5).slice(-4);
+  if(four.length<4) return null;
+  // 네 숫자는 크기가 비슷해야 합니다 — 붙어 버렸거나 딴 글자가 끼었으면 안 봅니다
+  const ws=four.map(b=>b.x1-b.x0+1), hs=four.map(b=>b.y1-b.y0+1);
+  if(Math.max(...ws)>1.6*Math.min(...ws) || Math.max(...hs)>1.35*Math.min(...hs)) return null;
+  const tw=16, tn=24, tile=four.map(b=>{
+    const a=new Float32Array(tw*tn); let mu=0, sd=0;
+    for(let j=0;j<tn;j++) for(let i=0;i<tw;i++){
+      const xx=b.x0+(i+0.5)/tw*(b.x1-b.x0+1)|0, yy=b.y0+(j+0.5)/tn*(b.y1-b.y0+1)|0;
+      mu += a[j*tw+i] = 255-g[Math.min(H-1,yy)*W+Math.min(W-1,xx)];
+    }
+    mu/=a.length;
+    for(let i=0;i<a.length;i++){ a[i]-=mu; sd+=a[i]*a[i]; }
+    sd=Math.sqrt(sd)||1;
+    for(let i=0;i<a.length;i++) a[i]/=sd;
+    return a;
+  });
+  // 8과 6이 다른 자리만 봅니다. 첫째(8)와 둘째·넷째(6) 사이 어디쯤인지 재면 6은 -0.5, 8은 +0.5 쯤 나옵니다
+  const at=a=>{ let s=0; TWIN_MAP.forEach((row,j)=>{ for(let i=0;i<tw;i++) s+=a[(j+3)*tw+i]*('=-.+#'.indexOf(row[i])-2); }); return s; };
+  const e=at(tile[0]), x6=(at(tile[1])+at(tile[3]))/2;
+  if(e-x6<1) return null;                      // 너무 흐려 8과 6부터 구별이 안 되는 사진
+  return (at(tile[2])-(e+x6)/2)/(e-x6);
+}
+/* 한 번 읽은 것에서 차량번호를 찾습니다. 8686·8666이 나오면 위 그림 견주기로 다시 가립니다.
+   애매하면 '못 본 것'으로 칩니다 — 헛경고가 잦으면 진짜 경고도 그냥 넘기시게 됩니다
+   (12/21: 8666호 전표 4장이 경고를 넘기고 8686호로 올라감). */
+function readVehs(res, c, txt){
+  const vs=slipVehs(txt);
+  if(!vs.some(v=>TWIN.includes(v))) return vs;
+  const out=vs.filter(v=>!TWIN.includes(v));
+  let looked=false;
+  try{
+    ((res.data||{}).blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>
+      (l.words||[]).forEach(wd=>{
+        if(!wd.bbox || !/8[68]{2}6$/.test(wd.text) || /[,.:\/-]|^00/.test(wd.text)) return;
+        const s=twinScore(c, wd.bbox); if(s===null) return;
+        looked=true;
+        const v = s>0.15 ? '8686' : s<-0.15 ? '8666' : '';
+        if(v && !out.includes(v)) out.push(v);
+      }))));
+  }catch(e){}
+  // 숫자를 못 떼어 냈을 때 — 8686으로 읽힌 것은 틀린 적이 없어 그대로 믿고, 8666은 안 믿습니다
+  if(!looked && vs.includes('8686')) out.push('8686');
+  return out;
+}
 /* 여러 번 읽은 것 중 한 번이라도 지금 고른 차량이 보이면 문제없습니다.
    한 번도 안 보이고, 다른 차량 하나가 두 번 이상 똑같이 보일 때만 그 차량을 돌려줍니다. */
 function otherVeh(reads, veh){
   const cnt={};
   for(const r of reads){
-    const vs=slipVehs(r.txt);
+    const vs=r.vehs || slipVehs(r.txt);
     if(vs.includes(veh)) return '';
     vs.forEach(v=>{ cnt[v]=(cnt[v]||0)+1; });
   }
@@ -1439,7 +1544,7 @@ async function runOcr(dataUrl, sid, hard){
       const res = await w.recognize(c, {}, {text:true, blocks:true});
       const txt = res.data.text || '';
       const r = {txt, got:pickWeights(txt), nos:pickSlipNos(txt), times:pickTimes(txt),
-                 c, boxes:slipNoWords(res)};
+                 c, boxes:slipNoWords(res), vehs:readVehs(res, c, txt)};
       reads.push(r);
       return r;
     };
@@ -2081,7 +2186,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v70';
+const APP_VER = 'v71';
 let newVer = null;
 
 function appBusy(){

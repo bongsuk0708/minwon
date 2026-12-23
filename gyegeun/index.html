@@ -243,8 +243,14 @@ body.nv{padding-top:44px}
 .cam .side.sel{background:#F2B33D;border-color:#F2B33D;color:#1B222C}
 .cam .shut{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.28);visibility:hidden;cursor:pointer}
 .cam .shut.on{visibility:visible}
-.cam .dbg{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 102px);text-align:center;
-  color:#bbb;font-size:11px;font-family:monospace}
+.cam .dbg{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 160px);text-align:center;
+  color:#999;font-size:10px;font-family:monospace}
+/* 틀로 안 찍히는 폰은 예전처럼 폰 카메라로 (12/23: 7657·8078·8326호가 틀 카메라 첫날 한 장도 못 올림) */
+.cam .alt{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 112px);
+  background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:22px;
+  padding:10px 20px;font-size:15.5px;font-weight:800;white-space:nowrap;cursor:pointer}
+.cam .alt.hot{background:#F2B33D;border-color:#F2B33D;color:#1B222C;animation:camAltHot 1.1s ease-in-out infinite}
+@keyframes camAltHot{50%{transform:translateX(-50%) scale(1.08)}}
 .cam .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .3s}
 .cam .flash.on{opacity:.85;transition:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -280,8 +286,8 @@ body.nv{padding-top:44px}
   <input type="text" id="fSiteEtc" placeholder="시설명을 넣으면 다음부터 버튼으로 나옵니다" style="display:none;margin-top:8px">
 
   <div class="lbl">전표 사진 <span style="font-weight:400">— 한 장씩 찍으면 아래에 계속 더해집니다</span></div>
-  <div class="tip">한 장씩: 「전표 촬영」을 누르면 틀이 뜹니다. <b>전표를 틀에 꽉 차게</b> 맞추고 (전표번호부터 2차 시간까지)
-  잠깐 멈추면 저절로 찍힙니다 · 흐리면 화면을 한 번 눌러 초점<br>
+  <div class="tip"><span id="fTipShot">한 장씩: 「전표 촬영」을 누르면 틀이 뜹니다. <b>전표를 틀에 꽉 차게</b> 맞추고 (전표번호부터 2차 시간까지)
+  잠깐 멈추면 저절로 찍힙니다 · 틀로 안 찍히면 <b>「폰 카메라로 찍기」</b></span><br>
   펼쳐 찍기: 전표를 <b>겹치지 않게 벌려</b> 놓고 화면에 꽉 차게 <b>위에서 똑바로</b> 내려다보며.
   두세 장뿐이면 한 장씩 찍는 편이 잘 읽힙니다</div>
   <div class="shots" id="fShot"></div>
@@ -333,11 +339,13 @@ body.nv{padding-top:44px}
   </div>
   <button class="btn" id="bSync">지금 전송</button>
 
+  <div id="sCamMode"></div>
+
   <div class="lbl">앱</div>
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v73 · 2026-12-22 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v74 · 2026-12-23 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -358,6 +366,7 @@ body.nv{padding-top:44px}
   <div class="msg"><b id="camMsg">카메라를 켜는 중</b><span id="camSub">전표번호부터 2차 시간까지 틀 안에 꽉 차게</span></div>
   <div class="dbg" id="camDbg"></div>
   <div class="flash" id="camFlash"></div>
+  <button class="alt" id="camAlt">폰 카메라로 찍기</button>
   <div class="bar">
     <button class="side" id="camX">닫기</button>
     <button class="shut" id="camShut" aria-label="직접 찍기"></button>
@@ -759,9 +768,33 @@ function shrink(dataUrl,cb){
 const CAM_AW=450, CAM_AH=720;      // 틀(1:1.6) 안을 이 크기로 줄여서 봅니다
 const CAM_SHARP=0.42, CAM_MOVE=6;  // 또렷함 기준(실제 전표 96장: 또렷한 사진의 95%가 0.59 이상, 12/22 흐린 7657호 0.25) · 흔들림 기준
 let cam=null;
+/* 틀로 안 찍히는 폰 (12/23 7657·8078·8326호가 틀 카메라 첫날 한 장도 못 올림, 권부장님 요청):
+   틀 화면 아래 「폰 카메라로 찍기」를 누르면 예전처럼 폰 카메라가 열리고, 이 폰은 다음부터 「전표 촬영」 = 폰 카메라.
+   틀로 되돌리려면 설정의 「틀 카메라로 되돌리기」. */
+function phoneCamMode(){ return !!LS.get('gg_phonecam', 0); }
 function takeShot(){
-  if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCam();
+  if(!phoneCamMode() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCam();
   else $('#fFile').click();
+}
+function usePhoneCam(){
+  LS.set('gg_phonecam', 1);
+  if(cam) closeCam();
+  drawCamMode();
+  $('#fFile').click();
+}
+function drawCamMode(){
+  const on=phoneCamMode();
+  $('#fTipShot').innerHTML = on
+    ? '한 장씩: 「전표 촬영」을 누르면 <b>폰 카메라</b>가 열립니다. <b>전표 한 장이 화면에 꽉 차게</b> 가까이 (전표번호부터 2차 시간까지) · 찍기 전 숫자를 한 번 눌러 초점'
+    : '한 장씩: 「전표 촬영」을 누르면 틀이 뜹니다. <b>전표를 틀에 꽉 차게</b> 맞추고 (전표번호부터 2차 시간까지) 잠깐 멈추면 저절로 찍힙니다 · 틀로 안 찍히면 <b>「폰 카메라로 찍기」</b>';
+  $('#sCamMode').innerHTML = on
+    ? `<div class="lbl">전표 촬영</div>
+       <div class="card" style="font-size:14px">이 폰은 「전표 촬영」을 누르면 <b>폰 카메라</b>가 열립니다 (예전 방식).</div>
+       <button class="btn" id="bCamFrame">틀 카메라로 되돌리기</button>
+       <div class="hint">틀 카메라: 전표를 틀에 맞추면 저절로 또렷하게 찍힙니다.</div>`
+    : '';
+  const b=$('#bCamFrame');
+  if(b) b.onclick=()=>{ LS.set('gg_phonecam', 0); drawCamMode(); toast('이제 「전표 촬영」을 누르면 틀이 뜹니다','good'); };
 }
 /* 틀 안 그림(흑백 g, W×H)을 보고 찍어도 되는지 가립니다. prev = 바로 전에 본 작은 그림 (흔들림을 봅니다) */
 function camLook(g, W, H, prev){
@@ -853,7 +886,7 @@ function camSay(msg, sub, lvl){
 }
 function camLayout(){
   if(!cam) return;
-  const el=$('#cam'), W=el.clientWidth, H=el.clientHeight, top=84, bot=132;
+  const el=$('#cam'), W=el.clientWidth, H=el.clientHeight, top=84, bot=176;   // 아래: 「폰 카메라로 찍기」 + 단추 줄
   const bw=Math.max(120, Math.min(W*0.84, (H-top-bot)/1.6)), bh=bw*1.6;
   const b={x:(W-bw)/2, y:top+Math.max(0,(H-top-bot-bh)/2), w:bw, h:bh};
   Object.assign($('#camBox').style, {left:b.x+'px', top:b.y+'px', width:b.w+'px', height:b.h+'px'});
@@ -883,8 +916,16 @@ async function openCam(){
   $('#cam').classList.add('on'); $('#camShut').classList.remove('on'); $('#camDbg').textContent='';
   $('#camTorch').style.visibility='hidden'; $('#camV').style.filter='';
   camSay('카메라를 켜는 중','');
+  $('#camAlt').classList.remove('hot');
   camLayout();
   history.pushState({cam:1}, '');
+  // 5초가 지나도 카메라가 안 켜지면 「폰 카메라로 찍기」를 눌러 달라고 합니다 (폰 카메라는 누르셔야 열립니다)
+  const me0=cam;
+  cam.startT=setTimeout(()=>{
+    if(cam!==me0 || cam.stream) return;
+    camSay('카메라가 안 켜집니다','아래 「폰 카메라로 찍기」를 누르세요','near');
+    $('#camAlt').classList.add('hot');
+  }, 5000);
   try{
     const st = await navigator.mediaDevices.getUserMedia({audio:false,
       video:{facingMode:{ideal:'environment'}, width:{ideal:2560}, height:{ideal:1440}}});
@@ -906,7 +947,8 @@ async function openCam(){
 }
 function closeCam(fromBack){
   if(!cam) return;
-  clearInterval(cam.timer);
+  clearInterval(cam.timer); clearTimeout(cam.startT);
+  $('#camAlt').classList.remove('hot');
   if(cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
   $('#camV').srcObject=null; $('#camV').style.filter='';
   cam=null;
@@ -965,6 +1007,11 @@ function camTick(){
     if(!cam.blurAt) cam.blurAt=Date.now();
     if(Date.now()-cam.blurAt>1000 && Date.now()-cam.focusAt>2500){ const m=camMid(); camFocus(m.x, m.y); }
   }else cam.blurAt=0;
+  // 12초가 지나도 안 찍히면 직접 찍거나 폰 카메라로 찍게 알려 드립니다
+  if(Date.now()-cam.t0>12000){
+    $('#camAlt').classList.add('hot');
+    L.sub='안 찍히면 가운데 동그라미, 또는 폰 카메라로';
+  }
   camSay(L.msg, L.sub, L.lvl);
   $('#camDbg').textContent = `선명 ${L.sharp.toFixed(2)} · 글자 ${Math.round(L.hx*100)}×${Math.round(L.wx*100)}%`
     + ` · 밝기 ${L.bright} · 흔들림 ${L.move.toFixed(1)} · ${r.vw}×${r.vh}`;
@@ -1071,6 +1118,7 @@ async function camShoot(byHand){
   }, 'image/jpeg', 0.92);
 }
 $('#camX').onclick = ()=> closeCam();
+$('#camAlt').onclick = ()=> usePhoneCam();
 $('#camShut').onclick = ()=> camShoot(true);
 $('#camTorch').onclick = ()=>{ if(!cam) return; cam.torchHand=true; camTorch(!cam.torch); };
 // 화면을 누르면 그 자리에 초점을 맞춥니다
@@ -1108,7 +1156,7 @@ $('#fOcr').onclick = e=>{
   if(a){
     if(a.dataset.act==='hard' && ocrLast) queueOcr(ocrLast.url, ocrLast.sid, true);
     if(a.dataset.act==='shot')            takeShot();
-    if(a.dataset.act==='phone')           $('#fFile').click();
+    if(a.dataset.act==='phone')           usePhoneCam();
     if(a.dataset.act==='date' && ocrDate){
       form.date=ocrDate; form.dateFrom='사진'; drawDay(); drawSlips();
       ocrMsg(`계근일을 ${label(ocrDate)}로 바꿨습니다. 전표와 맞는지 한 번 더 보세요.`,'ok');
@@ -2562,7 +2610,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v73';
+const APP_VER = 'v74';
 let newVer = null;
 
 function appBusy(){
@@ -2617,7 +2665,7 @@ setTimeout(()=>checkVer(true), 4000);
 setInterval(()=>checkVer(true), 30*60*1000);
 
 /* ================= 시작 ================= */
-drawVeh(); drawFil(); initForm(); drawList(); drawNet();
+drawVeh(); drawFil(); initForm(); drawList(); drawNet(); drawCamMode();
 if(cfg.db) push();
 /* 못 보낸 전표·사진은 화면을 다시 볼 때와 5분마다 다시 보냅니다 */
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && cfg.db) push(); });

@@ -345,7 +345,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v75 · 2026-12-24 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v76 · 2026-12-24 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -1345,6 +1345,13 @@ function ocrTokens(t){
   }
   return out;
 }
+/* 실중량 문턱 — 12/24 7507호 재활용 40kg 전표가 사진에서 안 읽혀 저장이 안 됐습니다 (권부장님).
+   예전엔 50kg 미만은 아예 안 봤습니다. 계근기는 10kg 단위로 찍으니
+   10~40kg 은 1차·2차·실중량 셋 다 끝자리가 0일 때만 믿습니다 — 잡음 숫자가 우연히 맞는 것은 그대로 막힙니다. */
+function netOk(a,b,n){
+  if(n>=50) return true;
+  return n>=10 && n%10===0 && a%10===0 && b%10===0;
+}
 /* win = 세 숫자 사이에 잡음 숫자가 몇 개까지 끼어도 되는지.
    판독기는 한글을 못 읽어 '2차 중량:' 을 '87:' 같은 숫자로 읽곤 합니다.
    그 숫자가 중량 사이에 끼면 예전에는 줄을 통째로 놓쳤습니다. */
@@ -1358,7 +1365,7 @@ function ocrScan(toks,strict,win){
         if(strict && !(A.comma&&B.comma)) continue;
         // 계근 전표의 1차·2차 중량은 빈 차 무게가 들어 있어 늘 1톤이 넘습니다.
         // 이 문턱이 없으면 잡음 숫자 몇 개가 우연히 A-B=C 를 만족해 '12kg' 같은 게 나옵니다.
-        if(Math.abs(A.v-B.v)===C.v && C.v>=50 && A.v>=1000 && B.v>=1000){
+        if(Math.abs(A.v-B.v)===C.v && netOk(A.v,B.v,C.v) && A.v>=1000 && B.v>=1000){
           hit={g:Math.max(A.v,B.v), t:Math.min(A.v,B.v), n:C.v, k};
           break;
         }
@@ -1408,12 +1415,10 @@ function slipGuess(text){
     if(!(A.comma&&B.comma&&A.v>=1000&&B.v>=1000)) continue;
     const d=Math.abs(A.v-B.v), hi=Math.max(A.v,B.v), lo=Math.min(A.v,B.v);
     if(C.v>=hi) continue;
-    if(d>=50 && C.v!==d && (sub(String(C.v),String(d)) || ocrVars(C.v).includes(d)))
+    if(netOk(A.v,B.v,d) && C.v!==d && (sub(String(C.v),String(d)) || ocrVars(C.v).includes(d)))
       sols.push({g:hi, t:lo, n:d});
-    if(C.v>=50){
-      for(const a of ocrVars(A.v)) if(a>=1000 && Math.abs(a-B.v)===C.v) sols.push({g:Math.max(a,B.v), t:Math.min(a,B.v), n:C.v});
-      for(const b of ocrVars(B.v)) if(b>=1000 && Math.abs(A.v-b)===C.v) sols.push({g:Math.max(A.v,b), t:Math.min(A.v,b), n:C.v});
-    }
+    for(const a of ocrVars(A.v)) if(a>=1000 && Math.abs(a-B.v)===C.v && netOk(a,B.v,C.v)) sols.push({g:Math.max(a,B.v), t:Math.min(a,B.v), n:C.v});
+    for(const b of ocrVars(B.v)) if(b>=1000 && Math.abs(A.v-b)===C.v && netOk(A.v,b,C.v)) sols.push({g:Math.max(A.v,b), t:Math.min(A.v,b), n:C.v});
   }
   if(!sols.length || new Set(sols.map(s=>s.n)).size!==1) return null;
   // 1차·2차 중 어느 쪽을 고쳐야 할지 갈리면 실중량만 믿고 1차·2차는 비웁니다
@@ -2616,7 +2621,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v75';
+const APP_VER = 'v76';
 let newVer = null;
 
 function appBusy(){

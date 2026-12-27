@@ -254,6 +254,15 @@ body.nv{padding-top:44px}
 .cam .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .3s}
 .cam .flash.on{opacity:.85;transition:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 현장 앱 비밀번호 화면 (12/28) — 카메라(90)·사진 보기(80)보다 위 */
+.pinlock{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px}
+.pinlock .box{width:100%;max-width:340px;text-align:center}
+.pinlock .t{font-size:22px;font-weight:800;margin-bottom:10px}
+.pinlock .d{font-size:15px;line-height:1.6;color:var(--dim);margin-bottom:18px}
+.pinlock input{width:100%;font-size:34px;letter-spacing:14px;text-align:center;padding:12px 10px;border:2px solid var(--line);
+  border-radius:14px;background:var(--card);color:var(--tx);margin-bottom:12px;font-family:inherit}
+.pinlock input:focus{outline:none;border-color:var(--amber)}
+.pinlock .m{min-height:22px;margin-top:12px;font-size:15px;font-weight:700;color:var(--bad)}
 </style>
 </head>
 <body>
@@ -345,7 +354,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v76 · 2026-12-24 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v77 · 2026-12-28 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -359,6 +368,15 @@ body.nv{padding-top:44px}
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="pinlock" id="pinLock">
+  <div class="box">
+    <div class="t">비밀번호</div>
+    <div class="d">사무실에서 알려 준 <b>숫자 4자리</b>를 넣으세요.<br>한 번 맞게 넣으면 이 폰에서는 다시 묻지 않습니다.</div>
+    <input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="비밀번호 숫자 4자리">
+    <button class="btn go" id="pinGo">확인</button>
+    <div class="m" id="pinMsg"></div>
+  </div>
+</div>
 <div class="viewer" id="viewer"><img id="viewerImg" alt=""></div>
 <div class="cam" id="cam">
   <video id="camV" playsinline muted autoplay></video>
@@ -1476,7 +1494,7 @@ function slipKey(date, veh, g, t, n){
    저장 직전에 최근 며칠 치를 서버에서 받아 이 폰의 기록과 합쳐서 봅니다. */
 let srvRecs = [], srvAt = 0, srvFrom = Infinity, srvPull = null;
 async function pullSrv(fromDate){
-  if(!cfg.db || !online()) return false;
+  if(!cfg.db || !online() || pinLock) return false;
   // 전표 id 는 올린 시각(밀리초)을 36진수로 쓴 것으로 시작합니다 → id 순서 = 올린 시각 순서.
   // 계근일 하루 전부터 올라온 것만 받습니다 (그보다 먼저 올라왔을 수는 없습니다). 길어도 40일 치까지만.
   let from = new Date((fromDate||ymd(new Date()))+'T00:00:00').getTime() - 86400000;
@@ -2480,6 +2498,9 @@ async function push(){
   if(pushing) return;
   if(!cfg.db || !online()) { drawNet(); return; }
   pushing=true;
+  // 비밀번호로 잠긴 폰은 보내지 않습니다 (보내기 전에 서버의 번호를 한 번 더 봅니다)
+  try{ if(await pinCheck()){ pushing=false; drawNet(); return; } }
+  catch(e){ pushing=false; return; }
   const base = cfg.db.replace(/\/+$/,'');
   const list = pending();
   let done=0;
@@ -2621,7 +2642,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v76';
+const APP_VER = 'v77';
 let newVer = null;
 
 function appBusy(){
@@ -2674,6 +2695,80 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkVe
 window.addEventListener('online', ()=> checkVer(true));
 setTimeout(()=>checkVer(true), 4000);
 setInterval(()=>checkVer(true), 30*60*1000);
+
+/* ================= 현장 앱 비밀번호 =================
+   2026-12-28 권부장님: 퇴사한 직원이 이 앱을 계속 쓰지 못하게 막으려고 만듭니다.
+   - 번호는 사무실 대장(PC)에서 정해 서버 gyegeun/cfg/pin 에 「알아볼 수 없게 바꾼 값(SHA-256)」만 넣습니다.
+     이 프로그램에는 번호가 없습니다 — 깃허브는 누구나 볼 수 있으니까요.
+   - 서버에 번호가 없으면 예전처럼 그냥 열립니다.
+   - 번호가 생기거나 바뀌면 폰마다 한 번 묻고, 맞게 넣으면 그 폰은 기억해서 다시 묻지 않습니다.
+   - 잠겨 있는 동안에는 전표를 보내지도, 서버 기록을 받지도 않습니다.
+   - 대장(pc/index.html)의 pinHash 와 같은 방식이어야 합니다 (앞에 'gyegeun-pin|' 을 붙여 SHA-256). */
+const PIN_SALT = 'gyegeun-pin|';
+let pinLock = false, pinBusy = null;
+async function pinHash(p){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(PIN_SALT + p));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function pinNeed(){ const h=LS.get('gg_pinh',''); return !!h && LS.get('gg_pinok','')!==h; }
+function setPinLock(on){
+  const was = pinLock; pinLock = on;
+  $('#pinLock').style.display = on ? 'flex' : 'none';
+  if(on){
+    if(cam) closeCam();
+    if(!was){ $('#pinIn').value=''; $('#pinMsg').textContent=''; setTimeout(()=>$('#pinIn').focus(), 300); }
+  }
+}
+/* 서버의 번호를 살펴서 잠글지 정합니다. 인터넷이 안 되면 마지막으로 본 번호로 정합니다.
+   서버 주소는 설정의 주소가 아니라 늘 본래 주소에서 봅니다 (주소를 바꿔 피해 가지 못하게). */
+async function pinCheck0(){
+  if(navigator.onLine){
+    try{
+      const r = await fetch(`${DEFAULT_DB}/gyegeun/cfg/pin.json?t=${Date.now()}`, {cache:'no-store'});
+      if(r.ok){ const j = await r.json(); LS.set('gg_pinh', (j && j.h) ? String(j.h) : ''); }
+    }catch(e){}
+  }
+  setPinLock(pinNeed());
+  return pinLock;
+}
+function pinCheck(){ if(!pinBusy) pinBusy = pinCheck0().finally(()=>{ pinBusy=null; }); return pinBusy; }
+async function pinTry(){
+  const bad = LS.get('gg_pinbad',{n:0,until:0});
+  const wait = Math.ceil((bad.until - Date.now())/1000);
+  if(wait > 0){ $('#pinMsg').textContent = `여러 번 틀렸습니다. ${wait}초 뒤에 다시 넣으세요.`; return; }
+  const p = $('#pinIn').value.replace(/\D/g,'');
+  if(p.length !== 4){ $('#pinMsg').textContent = '숫자 4자리를 넣으세요.'; return; }
+  await pinCheck();                      // 그사이 사무실에서 번호를 바꿨을 수도 있어 한 번 더 봅니다
+  if(!pinLock) return;
+  const h = LS.get('gg_pinh','');
+  let mine = '';
+  try{ mine = await pinHash(p); }catch(e){ $('#pinMsg').textContent = '이 폰에서는 확인할 수 없습니다. 사무실에 알려 주세요.'; return; }
+  if(mine === h){
+    LS.set('gg_pinok', h); LS.set('gg_pinbad', {n:0,until:0});
+    setPinLock(false);
+    toast('확인했습니다','good');
+    if(cfg.db) push();
+    return;
+  }
+  bad.n = (bad.n||0) + 1;
+  if(bad.n >= 5){ bad.until = Date.now() + 30000; bad.n = 0; }
+  LS.set('gg_pinbad', bad);
+  $('#pinIn').value = '';
+  $('#pinMsg').textContent = bad.until > Date.now() ? '여러 번 틀렸습니다. 30초 뒤에 다시 넣으세요.'
+                                                   : '번호가 틀렸습니다. 사무실에 물어보세요.';
+}
+$('#pinGo').onclick = pinTry;
+$('#pinIn').addEventListener('input', e=>{
+  e.target.value = e.target.value.replace(/\D/g,'').slice(0,4);
+  $('#pinMsg').textContent = '';
+  if(e.target.value.length === 4) pinTry();
+});
+$('#pinIn').addEventListener('keydown', e=>{ if(e.key==='Enter') pinTry(); });
+setPinLock(pinNeed());                     // 인터넷을 기다리지 않고, 마지막으로 본 번호로 먼저 잠급니다
+pinCheck();
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pinCheck(); });
+window.addEventListener('online', ()=> pinCheck());
+setInterval(()=>pinCheck(), 10*60*1000);
 
 /* ================= 시작 ================= */
 drawVeh(); drawFil(); initForm(); drawList(); drawNet(); drawCamMode();

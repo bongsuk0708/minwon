@@ -249,9 +249,10 @@ tr.picked{background:#FBEAE8}
 <body>
 
 <header>
-  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v72</span></h1>
+  <h1>계근 대장 <span>·</span> 본에코 <span class="ver">v73</span></h1>
   <div class="sp"></div>
   <div class="st" id="st">불러오는 중</div>
+  <button class="chip" id="bPin">현장 앱 비밀번호</button>
   <button class="chip" id="bReload">새로고침</button>
 </header>
 
@@ -302,6 +303,7 @@ tr.picked{background:#FBEAE8}
 
   <div id="period"></div>
   <div id="msg"></div>
+  <div id="pinbar"></div>
   <div id="trash"></div>
   <div id="missing"></div>
   <div id="xlwarn"></div>
@@ -1834,6 +1836,73 @@ $('#bOkAll').onclick = async ()=>{
 };
 
 $('#bReload').onclick = load;
+
+/* ---------- 현장 앱 비밀번호 ----------
+   2026-12-28 권부장님: 퇴사한 직원이 현장 폰 앱을 계속 쓰지 못하게.
+   번호는 여기서만 정합니다. 서버 gyegeun/cfg/pin 에는 알아볼 수 없게 바꾼 값(h)과 정한 시각(at)만 넣습니다.
+   현장 폰(gyegeun/index.html)의 pinHash 와 같은 방식이어야 합니다 ('gyegeun-pin|' + 번호 → SHA-256). */
+const PIN_SALT = 'gyegeun-pin|';
+let pinInfo = null, showPin = false;
+async function pinHash(p){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(PIN_SALT + p));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function pinLoad(){
+  try{
+    const r = await fetch(`${DB}/gyegeun/cfg/pin.json?t=${Date.now()}`, {cache:'no-store'});
+    if(r.ok) pinInfo = (await r.json()) || null;
+  }catch(e){}
+  drawPin();
+}
+function drawPin(){
+  const on = !!(pinInfo && pinInfo.h);
+  $('#bPin').textContent = '현장 앱 비밀번호' + (on ? ' (있음)' : ' (없음)');
+  $('#bPin').classList.toggle('go', showPin);
+  if(!showPin){ $('#pinbar').innerHTML=''; return; }
+  const when = on && pinInfo.at ? new Date(pinInfo.at).toLocaleString('ko-KR',
+      {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+  $('#pinbar').innerHTML = `<div class="xw" style="background:#EEF4FB;border-color:#C7D8EC">
+    <p style="margin:0 0 10px;font-weight:800;color:#2C5A8A">현장 앱 비밀번호 — 지금: ${on ? `있음 (${when}에 정함)` : '없음 (현장 폰은 그냥 열립니다)'}</p>
+    <p style="margin:0 0 12px;line-height:1.65">숫자 4자리를 정하면 모든 기사님 폰이 다음에 앱을 열 때 <b>한 번</b> 번호를 묻습니다. 맞게 넣은 폰은 다시 묻지 않습니다.<br>
+      <b>기사님들께 번호를 먼저 알려 드린 뒤</b> 정하세요. 그만둔 사람이 생기면 번호를 바꾸세요 — 그 사람 폰은 더 쓸 수 없습니다.<br>
+      <span style="color:var(--dim)">번호는 이 화면에도 서버에도 남지 않습니다 (알아볼 수 없게 바꾼 값만 남음). 따로 적어 두세요.</span></p>
+    <input id="pinNew" inputmode="numeric" maxlength="4" placeholder="숫자 4자리" autocomplete="off"
+      style="font-size:18px;letter-spacing:6px;width:150px;padding:8px 10px;margin-right:8px">
+    <button class="go" id="pinSet">${on ? '이 번호로 바꾸기' : '이 번호로 정하기'}</button>
+    ${on ? '<button class="chip" id="pinOff" style="margin-left:8px">비밀번호 없애기</button>' : ''}
+    <button class="chip" id="pinClose" style="margin-left:8px">닫기</button>
+  </div>`;
+  $('#pinNew').addEventListener('input', e=>{ e.target.value = e.target.value.replace(/\D/g,'').slice(0,4); });
+  $('#pinNew').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#pinSet').click(); });
+  $('#pinClose').onclick = ()=>{ showPin=false; drawPin(); };
+  $('#pinSet').onclick = async ()=>{
+    const p = $('#pinNew').value.replace(/\D/g,'');
+    if(p.length!==4){ toast('숫자 4자리를 넣으세요','err'); $('#pinNew').focus(); return; }
+    if(!confirm(`현장 앱 비밀번호를 「${p}」(으)로 ${on?'바꿉니다':'정합니다'}.\n\n`
+        + `기사님 폰이 다음에 앱을 열 때부터 이 번호를 묻습니다.\n`
+        + `기사님들께 이 번호를 알려 드렸나요?`)) return;
+    try{
+      const v = {h: await pinHash(p), at: Date.now()};
+      const res = await fetch(`${DB}/gyegeun/cfg/pin.json`, {method:'PUT',
+        headers:{'Content-Type':'application/json'}, body: JSON.stringify(v)});
+      if(!res.ok) throw new Error(res.status);
+      pinInfo = v; drawPin();
+      toast(on ? '비밀번호를 바꿨습니다' : '비밀번호를 정했습니다','good');
+    }catch(e){ toast('저장하지 못했습니다 — 인터넷을 확인하세요','err'); }
+  };
+  if(on) $('#pinOff').onclick = async ()=>{
+    if(!confirm('현장 앱 비밀번호를 없앱니다.\n현장 폰이 다시 번호 없이 열립니다. 계속할까요?')) return;
+    try{
+      const res = await fetch(`${DB}/gyegeun/cfg/pin.json`, {method:'DELETE'});
+      if(!res.ok) throw new Error(res.status);
+      pinInfo = null; drawPin();
+      toast('비밀번호를 없앴습니다','good');
+    }catch(e){ toast('지우지 못했습니다 — 인터넷을 확인하세요','err'); }
+  };
+}
+$('#bPin').onclick = ()=>{ showPin = !showPin; drawPin(); if(showPin){ pinLoad(); setTimeout(()=>{ const i=$('#pinNew'); if(i) i.focus(); },50); } };
+pinLoad();
+
 $('#list').addEventListener('change', e=>{
   const c=e.target.closest('[data-pk]'); if(!c) return;
   if(c.checked) pickSet.add(c.dataset.pk); else pickSet.delete(c.dataset.pk);

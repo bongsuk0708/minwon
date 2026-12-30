@@ -124,6 +124,19 @@ body.nv{padding-top:44px}
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px;
   color:var(--dim);font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.3}
 .shots .add b{font-size:27px;font-weight:500;line-height:1}
+/* 잇따라 찍기 (12/30): 사진마다 읽은 결과 표시 · 읽는 동안 「＋」를 눈에 띄게 */
+.shots .pic .st{position:absolute;left:5px;top:5px;border-radius:7px;padding:2px 7px;
+  font-size:11.5px;font-weight:800;color:#fff;background:rgba(160,99,26,.9)}
+.shots .pic .st.ok{background:rgba(46,139,87,.92)}
+.shots .pic .st.no{background:rgba(200,64,47,.94)}
+.shots .pic.fail{border:2px solid var(--bad)}
+.shots .add.go{border-color:var(--ok);border-style:solid;background:#EDF7F1;color:var(--ok)}
+.shotbusy{display:none;margin-top:9px;padding:11px 13px;border-radius:11px;background:#FFF5E4;
+  border:1px solid rgba(160,99,26,.3);color:var(--amber);font-size:14px;font-weight:700;line-height:1.45}
+.shotbusy.on{display:block}
+.shotnote{display:none;margin-top:9px;padding:11px 13px;border-radius:11px;background:#FDF2F0;
+  border:1px solid rgba(200,64,47,.4);color:var(--bad);font-size:14px;font-weight:700;line-height:1.45}
+.shotnote.on{display:block}
 
 /* ---------- 전표 행 ---------- */
 .slip{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px;margin-bottom:10px}
@@ -300,6 +313,8 @@ body.nv{padding-top:44px}
   펼쳐 찍기: 전표를 <b>겹치지 않게 벌려</b> 놓고 화면에 꽉 차게 <b>위에서 똑바로</b> 내려다보며.
   두세 장뿐이면 한 장씩 찍는 편이 잘 읽힙니다</div>
   <div class="shots" id="fShot"></div>
+  <div class="shotbusy" id="fBusy"></div>
+  <div class="shotnote" id="fShotNote"></div>
   <input type="file" id="fFile" accept="image/*" capture="environment" style="display:none">
   <input type="file" id="fSpread" accept="image/*" capture="environment" style="display:none">
   <input type="file" id="fMulti" accept="image/*" multiple style="display:none">
@@ -354,7 +369,7 @@ body.nv{padding-top:44px}
   <button class="btn" id="bFresh">새로고침 (최신으로 맞추기)</button>
   <div class="hint">앱을 껐다 켜지 않아도 됩니다. 이 단추만 누르면 최신으로 바뀝니다.</div>
   <button class="btn gh" id="bWipe">이 폰의 기록 모두 지우기</button>
-  <div class="hint" id="verLine">v77 · 2026-12-28 · 계근 전표 입력 · 본에코</div>
+  <div class="hint" id="verLine">v78 · 2026-12-30 · 계근 전표 입력 · 본에코</div>
   <div style="height:20px"></div>
 </section>
 
@@ -568,19 +583,55 @@ function drawCnt(){
   for(let i=1;i<=8;i++) h+=`<button class="chip${i===form.cnt?' sel':''}" data-c="${i}">${i}</button>`;
   $('#fCnt').innerHTML=h;
 }
+/* 사진마다 읽은 결과 (12/30 권부장님 "판독 % 안 보고 바로 찍고 또 바로 찍게"):
+   st = wait(차례 기다림) · run(읽는 중) · ok(n장 읽음) · same(아까 찍은 전표) · fail(못 읽음) */
+var SHOT_ST = {wait:['기다림',''], run:['읽는 중',''], same:['같은 전표','ok'], fail:['못 읽음','no']};
+var ocrWait = 0;                  // 읽는 중이거나 차례를 기다리는 사진 수
+function shotFailedOpen(s){       // 못 읽었는데 아직 손으로도 안 넣은 사진
+  return s.st==='fail' && !form.rows.some(r=>r.shot===s.id && +r.w>0);
+}
 function drawShot(){
   const el=$('#fShot');
-  const pics = form.shots.map((s,i)=>
-    `<div class="pic">`
+  const pics = form.shots.map((s,i)=>{
+    const st = s.st==='ok' ? [`✓ ${s.n||1}장`,'ok'] : SHOT_ST[s.st];
+    return `<div class="pic${s.st==='fail'?' fail':''}">`
     + (s.url ? `<img src="${s.url}" alt="전표 ${i+1}">` : `<div class="wait">읽는 중</div>`)
-    + `<div class="n">${i+1}</div><div class="x" data-x="${s.id}">×</div></div>`).join('');
-  const add = `<div class="add" id="fAdd"><b>＋</b>`
-    + (form.shots.length ? '전표 추가' : '전표 촬영') + `</div>`;
+    + (st ? `<div class="st ${st[1]}">${st[0]}</div>` : '')
+    + `<div class="n">${i+1}</div><div class="x" data-x="${s.id}">×</div></div>`;
+  }).join('');
+  const add = ocrWait
+    ? `<div class="add go" id="fAdd"><b>＋</b>다음 전표<br>바로 찍기</div>`
+    : `<div class="add" id="fAdd"><b>＋</b>` + (form.shots.length ? '전표 추가' : '전표 촬영') + `</div>`;
   el.innerHTML = pics + add;
+  // 읽는 동안: 기다리지 말고 다음 전표를 찍으셔도 된다고 알려 드립니다 (판독 % 는 보여 드리지 않습니다)
+  const bz=$('#fBusy');
+  if(ocrWait){
+    const k = form.shots.findIndex(s=>s.st==='run')+1;
+    bz.innerHTML = `${k?`${k}번 `:''}사진을 읽는 중입니다${ocrWait>1?` (뒤에 ${ocrWait-1}장 차례 기다림)`:''}`
+      + ` — 기다리지 마시고 <b>「＋」로 다음 전표를 바로 찍으세요.</b> 다 읽으면 아래 줄이 저절로 채워집니다.`;
+    bz.className='shotbusy on';
+  }else{ bz.innerHTML=''; bz.className='shotbusy'; }
+  // 못 읽은 사진 — 잇따라 찍다 보면 안내 글이 다음 사진 것에 덮이니 따로 남겨 둡니다
+  const fails = form.shots.map((s,i)=>({s,i})).filter(x=>shotFailedOpen(x.s));
+  const nt=$('#fShotNote');
+  if(fails.length){
+    nt.innerHTML = `⚠ ${fails.map(x=>x.i+1).join(' · ')}번 사진은 숫자를 못 읽었습니다.`
+      + ` 아래 「사진 ${fails[0].i+1}」 줄에 실중량을 손으로 넣거나, 사진의 × 를 눌러 지우고 다시 찍어 주세요.`;
+    nt.className='shotnote on';
+  }else{ nt.innerHTML=''; nt.className='shotnote'; }
+}
+function setShot(sid, o){
+  const s = sid && form.shots.find(x=>x.id===sid);
+  if(s) Object.assign(s, o);
+  drawShot();
+}
+// 빈 줄을 걷어낼 때, 못 읽은 사진 몫의 빈 줄은 남깁니다 (손으로 넣으시라고)
+function keepRow(r){
+  return String(r.w).trim()!=='' || (!!r.shot && form.shots.some(s=>s.id===r.shot && s.st==='fail'));
 }
 function dropShot(id){
   // 이 사진에서 읽은 전표는 사진과 한 몸입니다. 사진만 지우면 사진 없는 전표가 사무실로 올라갑니다.
-  const mine = form.rows.filter(r=>r.shot===id);
+  const mine = form.rows.filter(r=>r.shot===id && String(r.w).trim()!=='');   // 못 읽어 빈 줄은 묻지 않고 같이 지웁니다
   if(mine.length && !confirm(
       `이 사진에서 읽은 전표 ${mine.length}장도 같이 지웁니다.\n`
       + `(${mine.map(r=>comma(+r.w||0)+'kg').join(' · ')})\n\n`
@@ -793,7 +844,8 @@ let cam=null;
    틀이 맞는 거리 폭이 좁고 찍은 뒤 판독까지 오래 걸리며, 실중량 읽힘도 예전 폰 카메라와 같았습니다(58% ↔ 60%).
    틀 기능 코드는 남겨 둡니다 — 다시 쓰려면 FRAME_CAM 을 true 로. */
 const FRAME_CAM = false;
-const PHONE_TIP = '한 장씩: 「전표 촬영」을 누르면 폰 카메라가 열립니다. <b>전표 한 장이 화면에 꽉 차게</b> 가까이 (전표번호부터 2차 시간까지 다 나오게) · 폰을 전표와 나란히 · 찍기 전 숫자를 한 번 눌러 초점';
+const PHONE_TIP = '한 장씩: 「전표 촬영」을 누르면 폰 카메라가 열립니다. <b>전표 한 장이 화면에 꽉 차게</b> 가까이 (전표번호부터 2차 시간까지 다 나오게) · 폰 그림자가 전표에 지지 않게 · 찍기 전 숫자를 한 번 눌러 초점<br>'
+  + '<b>여러 장이면 읽는 동안 기다리지 마시고 「＋」로 다음 전표를 바로 찍으세요</b> — 뒤에서 차례로 읽습니다';
 function phoneCamMode(){ return !FRAME_CAM || !!LS.get('gg_phonecam', 0); }
 function takeShot(){
   if(!phoneCamMode() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCam();
@@ -1215,9 +1267,9 @@ async function getOcr(onStep){
   }
   onStep('판독기 준비 중');
   ocrWorker = await Tesseract.createWorker('eng', 1, {
+    // 판독 % 는 보여 드리지 않습니다 — 끝날 때까지 기다리셔야 하는 줄 아셔서 (12/30)
     logger: m => {
-      if(m.status==='recognizing text') onStep(`판독 중 ${Math.round((m.progress||0)*100)}%`);
-      else if(/load|initial/i.test(m.status||'')) onStep('판독기 준비 중');
+      if(m.status!=='recognizing text' && /load|initial/i.test(m.status||'')) onStep('판독기 준비 중');
     }
   });
   // 글자를 숫자로만 제한하면 지금 판독기(LSTM)는 오히려 결과가 망가집니다.
@@ -1946,7 +1998,8 @@ async function runOcrSpread(dataUrl, sid){
   const found=[...keep.values()];
   const spreadTimes=[...tkeep];
   if(!found.length){
-    form.rows = form.rows.filter(r=>String(r.w).trim()!=='');
+    setShot(sid, {st:'fail'});
+    form.rows = form.rows.filter(r=>keepRow(r) && !(r.shot===sid && String(r.w).trim()===''));
     if(sid && form.rows.length<8) form.rows.push({w:'',site:'',shot:sid});
     if(!form.rows.length) form.rows=[{w:'',site:''}];
     form.cnt=form.rows.length; drawCnt(); drawSlips();
@@ -1956,7 +2009,7 @@ async function runOcrSpread(dataUrl, sid){
       'no','',[{k:'shot',t:'다시 찍기'}]);
     return;
   }
-  form.rows = form.rows.filter(r=>String(r.w).trim()!=='');
+  form.rows = form.rows.filter(keepRow);
   const room=Math.max(0, 8-form.rows.length);
   const n=Math.min(room, found.length);
   const fresh2 = found.slice(0,n).map(v=>({w:String(v.n), g:v.g, t:v.t, site:'', auto:true, shot:sid}));
@@ -1973,19 +2026,45 @@ async function runOcrSpread(dataUrl, sid){
 }
 
 // 사진을 잇따라 찍어도 한 장씩 차례로 읽습니다 (겹치면 판독이 깨집니다)
+// 기사님은 판독을 기다리지 않고 「＋」로 다음 전표를 바로 찍으시면 됩니다 (12/30) — 사진마다 결과는 사진 위에 붙습니다
 let ocrQ = Promise.resolve();
+function queueJob(sid, job){
+  ocrWait++; setShot(sid, {st:'wait'});
+  ocrQ = ocrQ.then(()=>{
+      if(sid && !form.shots.some(s=>s.id===sid)) return;      // 읽기 전에 × 로 지운 사진
+      setShot(sid, {st:'run'});
+      return job();
+    })
+    .catch(()=>{})
+    .then(()=>{ ocrWait = Math.max(0, ocrWait-1); doneShot(sid); });
+}
 function queueOcr(dataUrl, sid, hard){
   // 판독하는 동안 서버 기록을 미리 받아 둡니다 — 판독 직후 '이미 올림' 표시가 다른 폰 것까지 맞게 뜹니다
   pullSrv(form.date).catch(()=>{});
-  ocrQ = ocrQ.then(()=>runOcr(dataUrl, sid, hard)).catch(()=>{});
+  queueJob(sid, ()=>runOcr(dataUrl, sid, hard));
 }
 function queueSpread(dataUrl, sid){
-  ocrQ = ocrQ.then(()=>runOcrSpread(dataUrl, sid)).catch(()=>{});
+  queueJob(sid, ()=>runOcrSpread(dataUrl, sid));
 }
+// 다 읽은 사진 — 결과가 아직 안 붙었으면(판독기 오류·펼쳐 찍기) 줄을 보고 붙입니다
+function doneShot(sid){
+  const s = sid && form.shots.find(x=>x.id===sid);
+  if(s && (s.st==='wait' || s.st==='run')){
+    const n = form.rows.filter(r=>r.shot===sid && String(r.w).trim()!=='').length;
+    Object.assign(s, n ? {st:'ok', n} : {st:'fail'});
+    if(!n && !form.rows.some(r=>r.shot===sid) && form.rows.length<8){
+      form.rows = form.rows.filter(keepRow);
+      form.rows.push({w:'',site:'',shot:sid});
+      form.cnt = form.rows.length; drawCnt(); drawSlips();
+    }
+  }
+  drawShot();
+}
+function shotNo(sid){ const i=form.shots.findIndex(x=>x.id===sid); return i>=0 ? `${i+1}번 사진: ` : ''; }
 
 async function runOcr(dataUrl, sid, hard){
   ocrLast = {url:dataUrl, sid:sid};
-  ocrMsg(hard?'글자만 남겨서 다시 읽는 중 — 조금 걸립니다':'판독 준비 중','work');
+  if(hard) ocrMsg('글자만 남겨서 다시 읽는 중 — 조금 걸립니다','work');
   let found=[], text='', vote=null;
   try{
     const w = await getOcr(t=>ocrMsg(t,'work'));
@@ -2012,22 +2091,30 @@ async function runOcr(dataUrl, sid, hard){
       // 같은 사진을 크기를 달리해 두 번 읽고 맞춰 봅니다.
       // 두 번 모두 그늘·어두운 조명을 편 그림으로 읽습니다 (밤에 찍은 회색 사진, 플래시 반사에 강함).
       // 둘이 똑같으면 끝, 다르거나 빠진 게 있으면 펴지 않은 그림 → '글자만 남기기' 순으로 더 읽어 가립니다.
+      // (읽는 단계마다 글을 바꾸지 않습니다 — 사진 위 「읽는 중」과 아래 한 줄이면 됩니다. 12/30)
       const a = await rd(0, 0, 2600, 1);
-      ocrMsg('한 번 더 읽어 맞춰 보는 중','work');
       const b = await rd(0, 0, 1700, 1);
       const same = a.got.length && key(a)===key(b);
       if(!same){
-        ocrMsg('다른 방법으로 다시 읽는 중','work');
         await rd(0, 0, 2600);
         if(!reads.some(r=>r.got.length)){
-          ocrMsg('글자만 남겨서 다시 읽는 중','work');
           await rd(0, 1);
         }
       }
       if(!reads.some(r=>r.got.length)){
-        // 바로 세운 사진이 대부분이라, 여기까지 안 읽혔을 때만 각도를 돌립니다
-        for(const rot of [90,270,180]){
-          ocrMsg('각도를 바꿔 다시 읽는 중','work');
+        // 「세게 다시 읽기」를 기사님이 누르지 않아도 여기서 이어서 합니다 (12/30 권부장님 "판독을 한 번에").
+        // 글자만 남긴 그림을 줄 모양을 따로 보며(4) 읽습니다 — 실제 전표 사진으로 시험해 보니 이것만 더 건졌습니다.
+        await w.setParameters({tessedit_pageseg_mode:'4'});
+        try{
+          const r = await rd(0, 1);
+          if(r.got.length) await rd(0, 1, 1400);
+        }finally{ await w.setParameters({tessedit_pageseg_mode:'6'}); }
+      }
+      // 사진이 옆으로 누운 것(가로로 긴 사진)일 때만 돌려 봅니다.
+      // 세로 사진은 돌려서 읽힌 적이 없어(12/30 시험) 시간만 듭니다.
+      const wide = reads[0] && reads[0].c && reads[0].c.width > reads[0].c.height;
+      if(!reads.some(r=>r.got.length) && wide){
+        for(const rot of [90,270]){
           const r = await rd(rot, 0, 0, 1);
           if(r.got.length){ await rd(rot, 0, 1700, 1); break; }
         }
@@ -2039,7 +2126,7 @@ async function runOcr(dataUrl, sid, hard){
     // 전표번호는 그 줄만 잘라 다시 읽은 것을 씁니다 (줄을 못 찾았을 때만 위에서 맞춰 본 번호)
     const src = found.length ? reads.find(r=>r.boxes.length) : null;
     if(src){
-      ocrMsg('전표번호를 다시 확인하는 중','work');
+      if(hard) ocrMsg('전표번호를 다시 확인하는 중','work');
       await w.setParameters({tessedit_pageseg_mode:'7'});     // 한 줄로 읽기
       try{ vote.cropNos = await slipNoCrops(w, src.c, src.boxes); }
       finally{ await w.setParameters({tessedit_pageseg_mode: hard?'4':'6'}); }
@@ -2053,31 +2140,33 @@ async function runOcr(dataUrl, sid, hard){
     if(hard && ocrWorker){ try{ await ocrWorker.setParameters({tessedit_pageseg_mode:'6'}); }catch(e){} }
   }
   if(!found.length){
-    // 못 읽었으면 이 사진 몫으로 빈 줄 하나를 열어 둡니다
-    form.rows = form.rows.filter(r=>String(r.w).trim()!=='');
+    // 못 읽었으면 이 사진 몫으로 빈 줄 하나를 열어 둡니다 (먼저 못 읽은 다른 사진 몫의 빈 줄은 그대로 둡니다)
+    setShot(sid, {st:'fail'});
+    form.rows = form.rows.filter(r=>keepRow(r) && !(r.shot===sid && String(r.w).trim()===''));
     if(sid && form.rows.length<8) form.rows.push({w:'',site:'',shot:sid});
     if(!form.rows.length) form.rows=[{w:'',site:''}];
     form.cnt=form.rows.length;
-    drawCnt(); drawSlips();
+    drawCnt(); drawSlips(); drawShot();
 
     const digits=(text.match(/\d/g)||[]).length;
+    // 빛을 등지고 찍으면 폰 그림자가 전표에 지고, 밝은 데서는 가는 글씨가 연해집니다 (12/30 사진 570장)
     const why = digits < 25
       ? '글자가 거의 안 읽혔습니다. 전표 한 장이 화면에 꽉 차게 '
-        + '가까이 대고, 숫자를 한 번 눌러 초점을 맞춘 뒤 밝은 곳에서 다시 찍어 주세요.'
+        + '가까이 대고, 숫자를 한 번 눌러 초점을 맞춘 뒤 다시 찍어 주세요. 폰 그림자가 전표에 지지 않게요.'
       : '숫자는 읽혔는데 1차−2차＝실중량이 맞는 줄을 못 찾았습니다. '
         + '전표 한 장이 화면에 꽉 차게, 조금 더 가까이서 다시 찍어 주세요.';
-    const acts = hard ? [{k:'shot',t:'다시 찍기'}]
-                      : [{k:'hard',t:'세게 다시 읽기'},{k:'shot',t:'다시 찍기'}];
-    ocrMsg('숫자를 읽지 못했습니다. 아래에 손으로 넣으세요! ' + why,'no', text, acts);
+    // 「세게 읽기」는 이제 저절로 해 봤습니다 (12/30) — 단추는 다시 찍기만
+    ocrMsg(shotNo(sid) + '숫자를 읽지 못했습니다. 아래 빈 줄에 손으로 넣으세요! ' + why,'no', text, [{k:'shot',t:'다시 찍기'}]);
     return;
   }
   // 빈 줄은 걷어내고, 이번에 읽은 것을 뒤에 붙입니다
-  form.rows = form.rows.filter(r=>String(r.w).trim()!=='');
+  form.rows = form.rows.filter(keepRow);
   const room = Math.max(0, 8-form.rows.length);
   if(!room){
+    setShot(sid, {st:'fail'});
     if(!form.rows.length) form.rows=[{w:'',site:''}];
     drawCnt(); drawSlips();
-    ocrMsg('전표가 8장까지 찼습니다. 저장한 뒤 이어서 찍으세요.','no');
+    ocrMsg(shotNo(sid) + '전표가 8장까지 찼습니다. 저장한 뒤 이 전표를 다시 찍으세요.','no');
     return;
   }
   const n=Math.min(room, found.length);
@@ -2159,7 +2248,8 @@ async function runOcr(dataUrl, sid, hard){
     dmsg = ` ⚠ 사진에는 ${label(sd)}로 보입니다. 전표를 다시 보세요.`;
     ocrDate = sd; dact = [{k:'date', t:`${label(sd)}로 바꾸기`}];
   }
-  ocrMsg(`전표 ${n-sameN}장을 읽었습니다.`
+  setShot(sid, (n-sameN)>0 ? {st:'ok', n:n-sameN} : {st:'same'});
+  ocrMsg(shotNo(sid) + `전표 ${n-sameN}장을 읽었습니다.`
         + (sameN ? ` 같은 전표 ${sameN}장은 아까 줄에 합쳤습니다 — 두 번 안 들어갑니다.` : '')
         + (add.weak ? ` ⚠ 그중 ${add.weak}장은 전표번호가 없어 중량만 보고 합쳤습니다. 정말 두 번 나르신 거면 아래 ＋ 로 한 줄 더하세요.` : '')
         + (tot>n ? ` 지금까지 ${tot}장.` : '')
@@ -2193,6 +2283,8 @@ $('#fSlips').addEventListener('input', e=>{
   const r=form.rows[+box.dataset.i];
   if(e.target.classList.contains('w')){
     r.w=e.target.value; r.auto=false; e.target.classList.remove('auto');
+    // 못 읽은 사진 줄에 손으로 넣으셨으면 위의 「못 읽음」 안내를 걷습니다
+    if(r.shot && form.shots.some(s=>s.id===r.shot && s.st==='fail')) drawShot();
     // 손으로 고치셨으면 1차·2차와 안 맞을 수 있으니 「확인」 표시와 함께 내려놓습니다
     if(r.chk){ r.chk=false; const tag=box.querySelector('.dtag2.chk'); if(tag) tag.remove(); }
   }
@@ -2225,7 +2317,23 @@ $('#bSave').onclick = async ()=>{
   if(!cfg.veh){ toast('설정에서 차량을 먼저 정하세요','err'); return; }
   if(!form.seong){ nudge('#fSeong','성상을 고르세요 — 여기를 먼저 누르세요'); return; }
   if(!siteName()){ nudge('#fSite','반입처를 고르세요'); return; }
+  // 잇따라 찍은 사진을 아직 읽는 중이면 기다립니다 — 지금 저장하면 그 전표가 빠집니다 (12/30)
+  if(ocrWait>0){
+    toast(`아직 읽고 있는 사진이 ${ocrWait}장 있습니다 — 다 읽은 뒤 「저장」을 눌러 주세요`,'err');
+    $('#fBusy').scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
   if(!form.rows.some(r=>+r.w>0)){ nudge('#fSlips','실중량을 넣으세요'); return; }
+  // 못 읽은 사진이 남아 있으면 한 번 여쭙니다 — 그대로 저장하면 그 전표는 안 올라갑니다
+  const failShots = form.shots.map((s,i)=>({s,i})).filter(x=>shotFailedOpen(x.s));
+  if(failShots.length && !confirm(
+      `숫자를 못 읽은 사진이 ${failShots.length}장 있습니다 (${failShots.map(x=>x.i+1).join(' · ')}번).\n`
+      + `이대로 저장하면 그 전표는 올라가지 않습니다.\n\n`
+      + `그 전표를 다시 찍어 읽혔거나 필요 없는 사진이면 「확인」,\n`
+      + `아직이면 「취소」를 누르고 빈 줄에 실중량을 넣어 주세요.`)){
+    $('#fShotNote').scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
   rememberSite(siteName());
   let rows = form.rows.filter(r=>+r.w>0);
   if(!rows.length){ toast('실중량을 입력하세요','err'); return; }
@@ -2642,7 +2750,7 @@ if('serviceWorker' in navigator){
 
 /* 기사님이 앱을 껐다 켜지 않으셔도 새 버전으로 바뀝니다.
    다만 찍어 둔 사진이나 아직 못 보낸 전표가 있으면, 그것부터 지키고 나중에 바꿉니다. */
-const APP_VER = 'v77';
+const APP_VER = 'v78';
 let newVer = null;
 
 function appBusy(){
